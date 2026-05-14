@@ -1020,13 +1020,590 @@ body {
 [title] { position: relative; }
 
 /* =========================================================
+   Navigation tabs
+   ========================================================= */
+.nav-tabs {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background var(--tr), border-color var(--tr);
+}
+
+.nav-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-family: 'DM Sans', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.nav-tab:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.nav-tab.active {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 3px 10px var(--accent-glow);
+}
+
+[data-theme='light'] .nav-tab:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+/* =========================================================
+   Page toolbar
+   ========================================================= */
+.page-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 28px;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.page-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'Bebas Neue', cursive;
+  font-size: 30px;
+  letter-spacing: 1px;
+  color: var(--text-primary);
+  transition: color var(--tr);
+}
+
+/* =========================================================
+   Filter select
+   ========================================================= */
+.filter-select {
+  padding: 9px 14px;
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 11px;
+  color: var(--text-primary);
+  font-family: 'DM Sans', sans-serif;
+  font-size: 14px;
+  outline: none;
+  cursor: pointer;
+  transition: all var(--tr);
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg width='10' height='6' viewBox='0 0 10 6' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L5 5L9 1' stroke='%238b8b9e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  padding-right: 34px;
+}
+
+.filter-select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
+.filter-select option {
+  background: var(--modal-bg);
+  color: var(--text-primary);
+}
+
+/* =========================================================
+   Team crest — card (grid)
+   ========================================================= */
+.team-crest-wrapper {
+  position: relative;
+  height: 190px;
+  background: linear-gradient(145deg, var(--bg-surface-1), var(--bg-surface-2));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.crest-img {
+  width: 110px;
+  height: 110px;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 18px rgba(0, 0, 0, 0.35));
+  transition: transform 0.4s ease;
+  display: block;
+}
+
+.card:hover .crest-img {
+  transform: scale(1.08);
+}
+
+.crest-placeholder {
+  font-size: 72px;
+  opacity: 0.18;
+  line-height: 1;
+}
+
+/* =========================================================
+   League badge on team cards
+   ========================================================= */
+.league-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  background: var(--card-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--card-border);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  max-width: 100%;
+  overflow: hidden;
+  transition: background var(--tr), border-color var(--tr);
+}
+
+.league-badge.no-league {
+  opacity: 0.55;
+}
+
+.badge-logo {
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.badge-logo-placeholder {
+  width: 14px;
+  height: 14px;
+  background: var(--bg-surface-2);
+  border-radius: 3px;
+  flex-shrink: 0;
+  border: 1px solid var(--card-border);
+}
+
+.badge-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+
+/* =========================================================
+   League card — team count button
+   ========================================================= */
+.card-teams-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 10px;
+  padding: 4px 10px;
+  background: var(--accent-glow);
+  border: 1px solid rgba(0, 200, 83, 0.28);
+  border-radius: 999px;
+  color: var(--accent);
+  font-family: 'DM Sans', sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.card-teams-btn:hover {
+  background: rgba(0, 200, 83, 0.2);
+  border-color: rgba(0, 200, 83, 0.5);
+  transform: translateY(-1px);
+}
+
+/* =========================================================
+   Custom league select (in TeamModal)
+   ========================================================= */
+.league-select {
+  position: relative;
+  width: 100%;
+}
+
+.league-select-trigger {
+  width: 100%;
+  padding: 11px 14px;
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 11px;
+  color: var(--text-primary);
+  font-family: 'DM Sans', sans-serif;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: all var(--tr);
+  outline: none;
+}
+
+.league-select-trigger:focus,
+.league-select-trigger:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+  outline: none;
+}
+
+.league-select-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 300;
+  background: var(--modal-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  max-height: 220px;
+  overflow-y: auto;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+  animation: modalIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.league-select-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--text-primary);
+  transition: background 0.15s ease;
+  user-select: none;
+}
+
+.league-select-option:hover {
+  background: var(--accent-glow);
+}
+
+.league-select-option.selected {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ls-logo {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.league-no-logo {
+  width: 16px;
+  height: 16px;
+  background: var(--bg-surface-2);
+  border-radius: 3px;
+  flex-shrink: 0;
+  border: 1px solid var(--card-border);
+  display: inline-block;
+}
+
+/* =========================================================
+   Image upload — square variant (team crest)
+   ========================================================= */
+.img-upload--square {
+  aspect-ratio: 1 / 1;
+  max-width: 180px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* =========================================================
    Responsive
    ========================================================= */
+@media (max-width: 768px) {
+  .page-toolbar    { flex-direction: column; align-items: stretch; }
+  .toolbar-right   { justify-content: flex-end; }
+  .filter-select   { flex: 1; }
+}
+
 @media (max-width: 640px) {
-  .main           { padding: 24px 16px 48px; }
-  .header-inner   { padding: 12px 16px; gap: 8px; }
-  .header-title   { display: none; }
-  .search-wrap    { max-width: 100%; flex: 1; }
-  .form-row       { grid-template-columns: 1fr; }
-  .modal          { border-radius: 20px; }
+  .main            { padding: 24px 16px 48px; }
+  .header-inner    { padding: 12px 16px; gap: 8px; }
+  .header-title    { display: none; }
+  .search-wrap     { max-width: 100%; flex: 1; }
+  .form-row        { grid-template-columns: 1fr; }
+  .modal           { border-radius: 20px; }
+  .nav-tab         { padding: 7px 10px; font-size: 13px; }
+}
+
+/* =========================================================
+   Players grid — more columns for portrait cards
+   ========================================================= */
+.grid--players {
+  grid-template-columns: repeat(4, 1fr);
+}
+@media (max-width: 1300px) { .grid--players { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 900px)  { .grid--players { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 480px)  { .grid--players { grid-template-columns: 1fr; } }
+
+/* =========================================================
+   Player card — portrait photo layout
+   ========================================================= */
+.player-card { overflow: hidden; }
+
+.player-card-photo-wrapper {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  background: var(--bg-surface-2);
+  overflow: hidden;
+}
+
+.player-card-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  transition: transform 0.4s ease;
+  display: block;
+}
+
+.card:hover .player-card-photo { transform: scale(1.06); }
+
+.player-card-photo-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 80px;
+  opacity: 0.14;
+  background: linear-gradient(145deg, var(--bg-surface-1), var(--bg-surface-2));
+}
+
+.player-photo-gradient {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 52%;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.82) 0%, transparent 100%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.player-photo-name {
+  position: absolute;
+  bottom: 50px;
+  left: 0;
+  right: 0;
+  padding: 0 12px;
+  font-family: 'Bebas Neue', cursive;
+  font-size: 20px;
+  letter-spacing: 0.5px;
+  color: #fff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 2;
+}
+
+.player-stats-row {
+  position: absolute;
+  bottom: 10px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  gap: 6px;
+  z-index: 2;
+}
+
+.player-stat-badge {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 0;
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+.player-card-body {
+  padding: 10px 14px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* =========================================================
+   Player list thumbnail
+   ========================================================= */
+.player-list-thumb {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top center;
+  border: 2px solid var(--card-border);
+  display: block;
+}
+
+.player-list-placeholder {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--bg-surface-2);
+  border: 2px solid var(--card-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  opacity: 0.35;
+  transition: background var(--tr), border-color var(--tr);
+}
+
+/* =========================================================
+   Player highlights / ranking strip
+   ========================================================= */
+.players-highlights {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-bottom: 28px;
+}
+
+@media (max-width: 900px) { .players-highlights { grid-template-columns: 1fr; } }
+
+.highlight-card {
+  background: var(--card-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(217, 158, 22, 0.5);
+  border-radius: 16px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 4px 20px rgba(217, 158, 22, 0.1);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+  animation: cardEnter 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--delay, 0ms);
+}
+
+.highlight-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 28px rgba(217, 158, 22, 0.2);
+}
+
+.highlight-medal {
+  font-size: 28px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.highlight-photo {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top center;
+  border: 2px solid rgba(217, 158, 22, 0.5);
+  flex-shrink: 0;
+}
+
+.highlight-photo-placeholder {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--bg-surface-2);
+  border: 2px solid rgba(217, 158, 22, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  opacity: 0.4;
+  flex-shrink: 0;
+  transition: background var(--tr);
+}
+
+.highlight-info { flex: 1; min-width: 0; }
+
+.highlight-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: #d99e16;
+  margin-bottom: 2px;
+}
+
+.highlight-name {
+  font-family: 'Bebas Neue', cursive;
+  font-size: 18px;
+  letter-spacing: 0.5px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color var(--tr);
+}
+
+.highlight-stat {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 1px;
+  transition: color var(--tr);
+}
+
+/* =========================================================
+   Player skeleton card
+   ========================================================= */
+.skel-player-card {
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid var(--card-border);
+  transition: border-color var(--tr);
+}
+
+.skel-player-img { aspect-ratio: 3 / 4; }
+
+.skel-player-body { padding: 10px 14px 14px; }
+
+/* =========================================================
+   Image upload — player portrait variant
+   ========================================================= */
+.img-upload--player {
+  aspect-ratio: 3 / 4;
+  max-width: 150px;
+  margin-left: auto;
+  margin-right: auto;
 }

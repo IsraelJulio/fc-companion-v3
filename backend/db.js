@@ -21,6 +21,28 @@ async function initDB() {
         created_at TIMESTAMP DEFAULT NOW()
       );
     `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS teams (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(255) NOT NULL,
+        image_path TEXT,
+        city VARCHAR(255),
+        founded_year INTEGER,
+        league_id INTEGER REFERENCES leagues(id) ON DELETE SET NULL,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS players (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(255) NOT NULL,
+        image_path TEXT,
+        goals INTEGER DEFAULT 0,
+        assists INTEGER DEFAULT 0,
+        team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+    `);
     console.log('✅ Database initialized');
   } catch (err) {
     console.error('❌ Database init error:', err.message);
