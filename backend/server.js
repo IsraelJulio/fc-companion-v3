@@ -7,6 +7,10 @@ const { initDB } = require('./db');
 const leaguesRouter = require('./routes/leagues');
 const teamsRouter = require('./routes/teams');
 const playersRouter = require('./routes/players');
+const playerHistoryRouter = require('./routes/playerHistory');
+const teamLeagueHistoryRouter = require('./routes/teamLeagueHistory');
+const coachesRouter = require('./routes/coaches');
+const coachLeagueHistoryRouter = require('./routes/coachLeagueHistory');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -19,6 +23,10 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use('/api/leagues', leaguesRouter);
 app.use('/api/teams', teamsRouter);
 app.use('/api/players', playersRouter);
+app.use('/api/players/:id/history', playerHistoryRouter);
+app.use('/api/teams/:id/leagues', teamLeagueHistoryRouter);
+app.use('/api/coaches', coachesRouter);
+app.use('/api/coaches/:id/history', coachLeagueHistoryRouter);
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
 initDB()

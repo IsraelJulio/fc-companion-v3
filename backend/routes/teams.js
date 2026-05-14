@@ -32,18 +32,39 @@ function deleteImage(filename) {
   if (fs.existsSync(p)) fs.unlinkSync(p);
 }
 
-const JOIN = `
-  SELECT t.*, l.name AS league_name, l.image_path AS league_image,
-         (SELECT COUNT(*)::int FROM players WHERE team_id = t.id) AS player_count
+const BASE_JOIN = `
+  SELECT t.*,
+         (SELECT COUNT(*)::int FROM players WHERE team_id = t.id) AS player_count,
+         COALESCE(
+           (SELECT json_agg(
+              json_build_object(
+                'id', tlh.id,
+                'league_id', tlh.league_id,
+                'league_name', l.name,
+                'league_image', l.image_path,
+                'season', tlh.season,
+                'placement', tlh.placement,
+                'champion', tlh.champion
+              ) ORDER BY tlh.season DESC NULLS LAST, tlh.created_at ASC
+            )
+            FROM team_league_history tlh
+            JOIN leagues l ON l.id = tlh.league_id
+            WHERE tlh.team_id = t.id),
+           '[]'::json
+         ) AS leagues
   FROM teams t
-  LEFT JOIN leagues l ON l.id = t.league_id
 `;
 
-// GET /league/:leagueId — must come before /:id
+// GET /league/:leagueId — teams that participate in a league (via team_league_history)
 router.get('/league/:leagueId', async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `${JOIN} WHERE t.league_id = $1 ORDER BY t.created_at DESC`,
+      `${BASE_JOIN}
+       WHERE EXISTS (
+         SELECT 1 FROM team_league_history tlh
+         WHERE tlh.team_id = t.id AND tlh.league_id = $1
+       )
+       ORDER BY t.created_at DESC`,
       [req.params.leagueId]
     );
     res.json(rows);
@@ -55,7 +76,7 @@ router.get('/league/:leagueId', async (req, res) => {
 // GET all
 router.get('/', async (_req, res) => {
   try {
-    const { rows } = await pool.query(`${JOIN} ORDER BY t.created_at DESC`);
+    const { rows } = await pool.query(`${BASE_JOIN} ORDER BY t.created_at DESC`);
     res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -65,9 +86,18 @@ router.get('/', async (_req, res) => {
 // GET by id
 router.get('/:id', async (req, res) => {
   try {
-    const { rows } = await pool.query(`${JOIN} WHERE t.id = $1`, [req.params.id]);
+    const { rows } = await pool.query(`${BASE_JOIN} WHERE t.id = $1`, [req.params.id]);
     if (!rows.length) return res.status(404).json({ error: 'Team not found' });
-    res.json(rows[0]);
+
+    const { rows: coaches } = await pool.query(`
+      SELECT id, name, image_path, country,
+             (SELECT COUNT(*)::int FROM coach_league_history WHERE coach_id = coaches.id AND champion = TRUE) AS title_count
+      FROM coaches
+      WHERE team_id = $1
+      ORDER BY name ASC
+    `, [req.params.id]);
+
+    res.json({ ...rows[0], coaches });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -76,14 +106,14 @@ router.get('/:id', async (req, res) => {
 // POST create
 router.post('/', upload.single('image'), async (req, res) => {
   try {
-    const { name, city, founded_year, league_id } = req.body;
+    const { name, country, founded_year } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
     const image_path = req.file ? req.file.filename : null;
     const { rows } = await pool.query(
-      'INSERT INTO teams (name, image_path, city, founded_year, league_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-      [name.trim(), image_path, city?.trim() || null, founded_year ? parseInt(founded_year) : null, league_id ? parseInt(league_id) : null]
+      'INSERT INTO teams (name, image_path, country, founded_year) VALUES ($1, $2, $3, $4) RETURNING id',
+      [name.trim(), image_path, country?.trim() || null, founded_year ? parseInt(founded_year) : null]
     );
-    const { rows: full } = await pool.query(`${JOIN} WHERE t.id = $1`, [rows[0].id]);
+    const { rows: full } = await pool.query(`${BASE_JOIN} WHERE t.id = $1`, [rows[0].id]);
     res.status(201).json(full[0]);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -97,7 +127,7 @@ router.put('/:id', upload.single('image'), async (req, res) => {
     const { rows: current } = await pool.query('SELECT * FROM teams WHERE id = $1', [id]);
     if (!current.length) return res.status(404).json({ error: 'Team not found' });
 
-    const { name, city, founded_year, league_id } = req.body;
+    const { name, country, founded_year } = req.body;
     let image_path = current[0].image_path;
     if (req.file) {
       deleteImage(image_path);
@@ -105,17 +135,16 @@ router.put('/:id', upload.single('image'), async (req, res) => {
     }
 
     await pool.query(
-      'UPDATE teams SET name=$1, image_path=$2, city=$3, founded_year=$4, league_id=$5 WHERE id=$6',
+      'UPDATE teams SET name=$1, image_path=$2, country=$3, founded_year=$4 WHERE id=$5',
       [
         name?.trim() || current[0].name,
         image_path,
-        city?.trim() || null,
+        country?.trim() || null,
         founded_year ? parseInt(founded_year) : null,
-        league_id ? parseInt(league_id) : null,
         id,
       ]
     );
-    const { rows: full } = await pool.query(`${JOIN} WHERE t.id = $1`, [id]);
+    const { rows: full } = await pool.query(`${BASE_JOIN} WHERE t.id = $1`, [id]);
     res.json(full[0]);
   } catch (err) {
     res.status(500).json({ error: err.message });

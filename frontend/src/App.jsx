@@ -1,9 +1,47 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import CoachesPage from './CoachesPage.jsx';
 
 const API_LEAGUES = '/api/leagues';
 const API_TEAMS = '/api/teams';
 const API_PLAYERS = '/api/players';
 const UPLOADS = '/uploads/';
+
+// ── Utilities ─────────────────────────────────────────────────────────────────
+
+function useCountUp(target, duration = 500) {
+  const [value, setValue] = useState(target);
+  const prev = useRef(target);
+  useEffect(() => {
+    if (prev.current === target) return;
+    const start = prev.current;
+    const diff = target - start;
+    const startTime = Date.now();
+    const timer = setInterval(() => {
+      const elapsed = Date.now() - startTime;
+      const progress = Math.min(elapsed / duration, 1);
+      setValue(Math.round(start + diff * progress));
+      if (progress >= 1) { clearInterval(timer); prev.current = target; }
+    }, 16);
+    return () => clearInterval(timer);
+  }, [target, duration]);
+  return value;
+}
+
+function Toast({ message, onDismiss }) {
+  if (!message) return null;
+  return (
+    <div onClick={onDismiss} style={{
+      position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)',
+      background: 'var(--bg-surface)', border: '1px solid var(--border)',
+      borderRadius: 10, padding: '10px 18px', fontSize: 13, fontWeight: 500,
+      boxShadow: '0 4px 20px rgba(0,0,0,0.4)', zIndex: 9999,
+      color: 'var(--text)', cursor: 'pointer', maxWidth: 420, textAlign: 'center',
+      animation: 'cardEnter 0.25s ease',
+    }}>
+      {message}
+    </div>
+  );
+}
 
 // ── SVG Icon set ─────────────────────────────────────────────────────────────
 const Ic = {
@@ -138,6 +176,13 @@ const Ic = {
       <line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="15" y2="12" /><line x1="3" y1="18" x2="9" y2="18" />
     </svg>
   ),
+  Clipboard: () => (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+      <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+      <line x1="9" y1="12" x2="15" y2="12" /><line x1="9" y1="16" x2="13" y2="16" />
+    </svg>
+  ),
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -158,6 +203,14 @@ function addRipple(e) {
   el.style.cssText = `width:${size}px;height:${size}px;left:${x}px;top:${y}px`;
   btn.appendChild(el);
   el.addEventListener('animationend', () => el.remove());
+}
+
+function placementLabel(p) {
+  if (!p) return null;
+  if (p === 1) return '🥇 1º lugar';
+  if (p === 2) return '🥈 2º lugar';
+  if (p === 3) return '🥉 3º lugar';
+  return `${p}º lugar`;
 }
 
 // ── Shared Components ─────────────────────────────────────────────────────────
@@ -249,24 +302,6 @@ function HighlightPhoto({ src, alt }) {
   return <img src={`${UPLOADS}${src}`} alt={alt} className="highlight-photo" onError={() => setErr(true)} />;
 }
 
-function LeagueBadge({ name, image }) {
-  if (!name) {
-    return (
-      <span className="league-badge no-league">
-        <Ic.Unlink /> Sem liga
-      </span>
-    );
-  }
-  return (
-    <span className="league-badge" title={name}>
-      {image
-        ? <img src={`${UPLOADS}${image}`} alt="" width={14} height={14} className="badge-logo" onError={e => (e.target.style.display = 'none')} />
-        : <span className="badge-logo-placeholder" />}
-      <span className="badge-text">{name}</span>
-    </span>
-  );
-}
-
 function TeamBadge({ name, image }) {
   if (!name) {
     return (
@@ -287,15 +322,38 @@ function TeamBadge({ name, image }) {
 
 // ── League Components ─────────────────────────────────────────────────────────
 
-function LeagueCard({ league, index, exiting, onEdit, onDelete, onViewTeams }) {
+function LatestChampionBadge({ name, image, season }) {
+  if (!name) return (
+    <span style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4 }}>
+      Sem campeão registrado
+    </span>
+  );
+  return (
+    <span style={{
+      display: 'inline-flex', alignItems: 'center', gap: 5,
+      background: 'linear-gradient(135deg, #b8860b, #ffd700, #b8860b)',
+      color: '#3b2800', borderRadius: 20, padding: '3px 9px',
+      fontSize: 11, fontWeight: 700, boxShadow: '0 1px 6px rgba(255,215,0,0.4)',
+    }}>
+      🏆
+      {image
+        ? <img src={`${UPLOADS}${image}`} alt="" width={13} height={13} style={{ borderRadius: 2, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
+        : null}
+      {name}{season ? ` (${season})` : ''}
+    </span>
+  );
+}
+
+function LeagueCard({ league, index, exiting, onEdit, onDelete, onViewTeams, onProfile }) {
   return (
     <article
       className={`card${exiting ? ' exiting' : ''}`}
-      style={{ '--delay': `${index * 55}ms` }}
+      style={{ '--delay': `${index * 55}ms`, cursor: onProfile ? 'pointer' : undefined }}
+      onClick={() => onProfile?.(league.id)}
     >
       <div className="card-img-wrapper">
         <CardImage src={league.image_path} alt={league.name} className="card-img" />
-        <div className="card-actions">
+        <div className="card-actions" onClick={e => e.stopPropagation()}>
           <button className="card-action-btn edit" title="Editar liga" onClick={() => onEdit(league)}>
             <Ic.Edit />
           </button>
@@ -310,42 +368,67 @@ function LeagueCard({ league, index, exiting, onEdit, onDelete, onViewTeams }) {
           {league.country && (
             <span className="card-meta-item"><Ic.Globe />{league.country}</span>
           )}
-          {league.founded_year && (
-            <span className="card-meta-item"><Ic.Calendar />{league.founded_year}</span>
+          {league.season && (
+            <span className="card-meta-item"><Ic.Calendar />{league.season}</span>
           )}
         </div>
-        <button
-          className="card-teams-btn"
-          onClick={e => { e.stopPropagation(); onViewTeams(league.id); }}
-          title="Ver times desta liga"
-        >
-          <Ic.Users /> {league.team_count || 0} times
-        </button>
+        <div style={{ marginBottom: 8 }}>
+          <LatestChampionBadge
+            name={league.latest_champion_name}
+            image={league.latest_champion_image}
+            season={league.latest_champion_season}
+          />
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <button
+            className="card-teams-btn"
+            onClick={e => { e.stopPropagation(); onViewTeams(league.id); }}
+            title="Ver times desta liga"
+            style={{ cursor: 'pointer' }}
+          >
+            <Ic.Users /> {league.team_count || 0} times
+          </button>
+          {(league.season_count || 0) > 0 && (
+            <span className="card-teams-btn" style={{ cursor: 'default' }}>
+              <Ic.Calendar /> {league.season_count} temp.
+            </span>
+          )}
+        </div>
       </div>
     </article>
   );
 }
 
-function LeagueRow({ league, index, exiting, onEdit, onDelete, onViewTeams }) {
+function LeagueRow({ league, index, exiting, onEdit, onDelete, onViewTeams, onProfile }) {
   return (
-    <tr style={{ '--delay': `${index * 40}ms`, opacity: exiting ? 0 : 1, transition: 'opacity 0.3s ease' }}>
+    <tr
+      style={{ '--delay': `${index * 40}ms`, opacity: exiting ? 0 : 1, transition: 'opacity 0.3s ease', cursor: onProfile ? 'pointer' : undefined }}
+      onClick={() => onProfile?.(league.id)}
+    >
       <td className="list-thumb-cell">
         <ListThumb src={league.image_path} alt={league.name} />
       </td>
       <td><span className="list-name">{league.name}</span></td>
       <td><span className="list-muted">{league.country || '—'}</span></td>
-      <td><span className="list-muted">{league.founded_year || '—'}</span></td>
+      <td><span className="list-muted">{league.season || '—'}</span></td>
+      <td>
+        <LatestChampionBadge
+          name={league.latest_champion_name}
+          image={league.latest_champion_image}
+          season={league.latest_champion_season}
+        />
+      </td>
       <td>
         <button
           className="card-teams-btn"
-          onClick={() => onViewTeams(league.id)}
+          onClick={e => { e.stopPropagation(); onViewTeams(league.id); }}
           title="Ver times"
         >
           <Ic.Users /> {league.team_count || 0}
         </button>
       </td>
       <td>
-        <div className="list-actions">
+        <div className="list-actions" onClick={e => e.stopPropagation()}>
           <button className="card-action-btn edit" title="Editar" onClick={() => onEdit(league)}>
             <Ic.Edit />
           </button>
@@ -362,7 +445,7 @@ function LeagueModal({ league, onClose, onSave }) {
   const [form, setForm] = useState({
     name: league?.name ?? '',
     country: league?.country ?? '',
-    founded_year: league?.founded_year ?? '',
+    season: league?.season ?? '',
     image: null,
   });
   const [preview, setPreview] = useState(league?.image_path ? `${UPLOADS}${league.image_path}` : null);
@@ -386,7 +469,7 @@ function LeagueModal({ league, onClose, onSave }) {
     const fd = new FormData();
     fd.append('name', form.name.trim());
     fd.append('country', form.country.trim());
-    fd.append('founded_year', form.founded_year);
+    fd.append('season', form.season.trim());
     if (form.image) fd.append('image', form.image);
     try {
       await onSave(fd, league?.id);
@@ -430,8 +513,8 @@ function LeagueModal({ league, onClose, onSave }) {
               <input id="lg-country" className="form-input" value={form.country} onChange={set('country')} placeholder="Ex: Inglaterra" />
             </div>
             <div className="form-group">
-              <label className="form-label" htmlFor="lg-year">Fundação</label>
-              <input id="lg-year" className="form-input" type="number" value={form.founded_year} onChange={set('founded_year')} placeholder="Ex: 1992" min="1800" max={new Date().getFullYear()} />
+              <label className="form-label" htmlFor="lg-season">Temporada</label>
+              <input id="lg-season" className="form-input" value={form.season} onChange={set('season')} placeholder="Ex: 2023/24" />
             </div>
           </div>
           {error && <p style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 12 }}>{error}</p>}
@@ -469,76 +552,9 @@ function DeleteModal({ item, itemLabel, onClose, onConfirm }) {
   );
 }
 
-// ── Team Components ───────────────────────────────────────────────────────────
+// ── Dropdown Components ───────────────────────────────────────────────────────
 
-function TeamCard({ team, index, exiting, onEdit, onDelete, onViewPlayers }) {
-  return (
-    <article
-      className={`card${exiting ? ' exiting' : ''}`}
-      style={{ '--delay': `${index * 55}ms` }}
-    >
-      <div className="team-crest-wrapper">
-        <TeamCrest src={team.image_path} alt={team.name} />
-        <div className="card-actions">
-          <button className="card-action-btn edit" title="Editar time" onClick={() => onEdit(team)}>
-            <Ic.Edit />
-          </button>
-          <button className="card-action-btn del" title="Excluir time" onClick={() => onDelete(team)}>
-            <Ic.Trash />
-          </button>
-        </div>
-      </div>
-      <div className="card-body">
-        <div className="card-name" title={team.name}>{team.name}</div>
-        <div className="card-meta">
-          {team.city && <span className="card-meta-item"><Ic.MapPin />{team.city}</span>}
-          {team.founded_year && <span className="card-meta-item"><Ic.Calendar />{team.founded_year}</span>}
-        </div>
-        <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <LeagueBadge name={team.league_name} image={team.league_image} />
-          <button
-            className="card-teams-btn"
-            onClick={e => { e.stopPropagation(); onViewPlayers(team.id); }}
-            title="Ver jogadores deste time"
-          >
-            <Ic.Person /> {team.player_count || 0} jogadores
-          </button>
-        </div>
-      </div>
-    </article>
-  );
-}
-
-function TeamRow({ team, index, exiting, onEdit, onDelete, onViewPlayers }) {
-  return (
-    <tr style={{ '--delay': `${index * 40}ms`, opacity: exiting ? 0 : 1, transition: 'opacity 0.3s ease' }}>
-      <td className="list-thumb-cell">
-        <TeamListThumb src={team.image_path} alt={team.name} />
-      </td>
-      <td><span className="list-name">{team.name}</span></td>
-      <td><span className="list-muted">{team.city || '—'}</span></td>
-      <td><span className="list-muted">{team.founded_year || '—'}</span></td>
-      <td><LeagueBadge name={team.league_name} image={team.league_image} /></td>
-      <td>
-        <button className="card-teams-btn" onClick={() => onViewPlayers(team.id)} title="Ver jogadores">
-          <Ic.Person /> {team.player_count || 0}
-        </button>
-      </td>
-      <td>
-        <div className="list-actions">
-          <button className="card-action-btn edit" title="Editar" onClick={() => onEdit(team)}>
-            <Ic.Edit />
-          </button>
-          <button className="card-action-btn del" title="Excluir" onClick={() => onDelete(team)}>
-            <Ic.Trash />
-          </button>
-        </div>
-      </td>
-    </tr>
-  );
-}
-
-function LeagueSelectDropdown({ leagues, value, onChange }) {
+function LeagueSelectDropdown({ leagues, value, onChange, placeholder = 'Nenhuma liga' }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
 
@@ -567,7 +583,7 @@ function LeagueSelectDropdown({ leagues, value, onChange }) {
             <span style={{ flex: 1, textAlign: 'left' }}>{selected.name}</span>
           </>
         ) : (
-          <span style={{ flex: 1, textAlign: 'left', color: 'var(--text-secondary)' }}>Nenhuma liga</span>
+          <span style={{ flex: 1, textAlign: 'left', color: 'var(--text-secondary)' }}>{placeholder}</span>
         )}
         <span style={{ marginLeft: 'auto', opacity: 0.5 }}><Ic.ChevronDown /></span>
       </button>
@@ -580,7 +596,7 @@ function LeagueSelectDropdown({ leagues, value, onChange }) {
             onClick={() => { onChange(null); setOpen(false); }}
           >
             <span className="league-no-logo" />
-            <span>Sem liga</span>
+            <span>{placeholder}</span>
           </div>
           {leagues.map(l => (
             <div
@@ -602,7 +618,7 @@ function LeagueSelectDropdown({ leagues, value, onChange }) {
   );
 }
 
-function TeamSelectDropdown({ teams, value, onChange }) {
+function TeamSelectDropdown({ teams, value, onChange, placeholder = 'Sem time' }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
 
@@ -631,7 +647,7 @@ function TeamSelectDropdown({ teams, value, onChange }) {
             <span style={{ flex: 1, textAlign: 'left' }}>{selected.name}</span>
           </>
         ) : (
-          <span style={{ flex: 1, textAlign: 'left', color: 'var(--text-secondary)' }}>Sem time</span>
+          <span style={{ flex: 1, textAlign: 'left', color: 'var(--text-secondary)' }}>{placeholder}</span>
         )}
         <span style={{ marginLeft: 'auto', opacity: 0.5 }}><Ic.ChevronDown /></span>
       </button>
@@ -644,7 +660,7 @@ function TeamSelectDropdown({ teams, value, onChange }) {
             onClick={() => { onChange(null); setOpen(false); }}
           >
             <span className="league-no-logo" />
-            <span>Sem time</span>
+            <span>{placeholder}</span>
           </div>
           {teams.map(t => (
             <div
@@ -666,12 +682,287 @@ function TeamSelectDropdown({ teams, value, onChange }) {
   );
 }
 
-function TeamModal({ team, leagues, onClose, onSave }) {
+// ── Team Components ───────────────────────────────────────────────────────────
+
+function TeamCard({ team, index, exiting, onEdit, onDelete, onViewPlayers, onProfile }) {
+  const leagues = team.leagues || [];
+  const isChampion = leagues.some(l => l.champion);
+  return (
+    <article
+      className={`card${exiting ? ' exiting' : ''}`}
+      style={{ '--delay': `${index * 55}ms`, cursor: onProfile ? 'pointer' : 'default' }}
+      onClick={() => onProfile?.(team.id)}
+    >
+      <div className="team-crest-wrapper">
+        <TeamCrest src={team.image_path} alt={team.name} />
+        <div className="card-actions" onClick={e => e.stopPropagation()}>
+          <button className="card-action-btn edit" title="Editar time" onClick={() => onEdit(team)}>
+            <Ic.Edit />
+          </button>
+          <button className="card-action-btn del" title="Excluir time" onClick={() => onDelete(team)}>
+            <Ic.Trash />
+          </button>
+        </div>
+        {isChampion && (
+          <div style={{ position: 'absolute', top: 8, left: 8, fontSize: 16, filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.6))' }} title="Campeão">🏆</div>
+        )}
+      </div>
+      <div className="card-body">
+        <div className="card-name" title={team.name}>{team.name}</div>
+        <div className="card-meta">
+          {team.country && <span className="card-meta-item"><Ic.Globe />{team.country}</span>}
+          {team.founded_year && <span className="card-meta-item"><Ic.Calendar />{team.founded_year}</span>}
+        </div>
+        <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }} onClick={e => e.stopPropagation()}>
+          {leagues.length > 0 && (
+            <span className="card-teams-btn" style={{ cursor: 'default' }}>
+              <Ic.Trophy /> {leagues.length} {leagues.length === 1 ? 'liga' : 'ligas'}
+            </span>
+          )}
+          <button
+            className="card-teams-btn"
+            onClick={e => { e.stopPropagation(); onViewPlayers(team.id); }}
+            title="Ver jogadores deste time"
+          >
+            <Ic.Person /> {team.player_count || 0} jogadores
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function TeamRow({ team, index, exiting, onEdit, onDelete, onViewPlayers, onProfile }) {
+  const leagues = team.leagues || [];
+  const isChampion = leagues.some(l => l.champion);
+  return (
+    <tr style={{ '--delay': `${index * 40}ms`, opacity: exiting ? 0 : 1, transition: 'opacity 0.3s ease', cursor: 'pointer' }} onClick={() => onProfile?.(team.id)}>
+      <td className="list-thumb-cell">
+        <TeamListThumb src={team.image_path} alt={team.name} />
+      </td>
+      <td>
+        <span className="list-name">{team.name}</span>
+        {isChampion && <span style={{ marginLeft: 6 }} title="Campeão">🏆</span>}
+      </td>
+      <td><span className="list-muted">{team.country || '—'}</span></td>
+      <td><span className="list-muted">{team.founded_year || '—'}</span></td>
+      <td><span className="list-muted">{leagues.length > 0 ? `${leagues.length} liga${leagues.length !== 1 ? 's' : ''}` : '—'}</span></td>
+      <td>
+        <button className="card-teams-btn" onClick={e => { e.stopPropagation(); onViewPlayers(team.id); }} title="Ver jogadores">
+          <Ic.Person /> {team.player_count || 0}
+        </button>
+      </td>
+      <td>
+        <div className="list-actions" onClick={e => e.stopPropagation()}>
+          <button className="card-action-btn edit" title="Editar" onClick={() => onEdit(team)}>
+            <Ic.Edit />
+          </button>
+          <button className="card-action-btn del" title="Excluir" onClick={() => onDelete(team)}>
+            <Ic.Trash />
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+// ── Team League History (inside TeamModal) ─────────────────────────────────
+
+function TeamLeagueHistoryForm({ teamId, leagues, usedKeys, entry, onSave, onCancel }) {
+  const available = entry
+    ? leagues
+    : leagues.filter(l => !usedKeys.some(k => k.leagueId === l.id));
+
+  const [form, setForm] = useState({
+    league_id: entry?.league_id ?? null,
+    season: entry?.season ?? '',
+    placement: entry?.placement ?? '',
+    champion: entry?.champion ?? false,
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [warning, setWarning] = useState('');
+
+  const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!entry && !form.league_id) { setError('Selecione uma liga.'); return; }
+    setSaving(true);
+    setError('');
+    setWarning('');
+    try {
+      const body = {
+        season: form.season.trim() || null,
+        placement: form.placement !== '' ? parseInt(form.placement) : null,
+        champion: form.champion,
+      };
+      let res;
+      if (entry) {
+        res = await fetch(`/api/teams/${teamId}/leagues/${entry.id}`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        });
+      } else {
+        body.league_id = form.league_id;
+        res = await fetch(`/api/teams/${teamId}/leagues`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        });
+      }
+      const data = await res.json();
+      if (!res.ok) { setError(data.error || 'Erro ao salvar.'); setSaving(false); return; }
+      if (data.warning) setWarning(data.warning);
+      await onSave();
+    } catch {
+      setError('Erro ao salvar. Tente novamente.');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} style={{ background: 'var(--bg-surface-2)', borderRadius: 10, padding: 14, marginTop: 10 }}>
+      {entry ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', background: 'var(--bg-surface-3)', borderRadius: 8, fontSize: 13, marginBottom: 10 }}>
+          {entry.league_image
+            ? <img src={`${UPLOADS}${entry.league_image}`} alt="" width={16} height={16} style={{ borderRadius: 2, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
+            : null}
+          <span>{entry.league_name}</span>
+        </div>
+      ) : (
+        <div className="form-group" style={{ marginBottom: 10 }}>
+          <label className="form-label">Liga</label>
+          <LeagueSelectDropdown leagues={available} value={form.league_id} onChange={id => setForm(f => ({ ...f, league_id: id }))} />
+        </div>
+      )}
+      <div className="form-row" style={{ marginBottom: 10 }}>
+        <div className="form-group">
+          <label className="form-label" htmlFor="tlh-season">Temporada</label>
+          <input id="tlh-season" className="form-input" value={form.season} onChange={set('season')} placeholder="Ex: 2023/24" />
+        </div>
+        <div className="form-group">
+          <label className="form-label" htmlFor="tlh-placement">Colocação</label>
+          <input id="tlh-placement" className="form-input" type="number" min="1" value={form.placement} onChange={set('placement')} placeholder="Ex: 1" />
+        </div>
+      </div>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 10, cursor: 'pointer' }}>
+        <input type="checkbox" checked={form.champion} onChange={e => setForm(f => ({ ...f, champion: e.target.checked }))} />
+        🏆 Foi campeão nesta liga/temporada
+      </label>
+      {warning && <p style={{ color: '#b8860b', fontSize: 12, marginBottom: 8 }}>{warning}</p>}
+      {error && <p style={{ color: 'var(--danger)', fontSize: 12, marginBottom: 8 }}>{error}</p>}
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button type="submit" className="btn-primary" disabled={saving} style={{ fontSize: 12, padding: '6px 14px' }}>
+          {saving ? 'Salvando…' : entry ? 'Atualizar' : 'Adicionar'}
+        </button>
+        <button type="button" className="btn-secondary" onClick={onCancel} style={{ fontSize: 12, padding: '6px 14px' }}>
+          Cancelar
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function TeamLeagueHistoryTab({ team, leagues, onChanged }) {
+  const [history, setHistory] = useState([]);
+  const [showForm, setShowForm] = useState(false);
+  const [editEntry, setEditEntry] = useState(null);
+
+  const refresh = useCallback(async () => {
+    const res = await fetch(`/api/teams/${team.id}/leagues`);
+    const data = await res.json();
+    setHistory(Array.isArray(data) ? data : []);
+    onChanged();
+  }, [team.id, onChanged]);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const handleDelete = async (historyId) => {
+    await fetch(`/api/teams/${team.id}/leagues/${historyId}`, { method: 'DELETE' });
+    await refresh();
+  };
+
+  const usedKeys = history.map(h => ({ leagueId: h.league_id, season: h.season }));
+
+  return (
+    <div>
+      {history.length === 0 && !showForm && (
+        <p style={{ color: 'var(--text-secondary)', fontSize: 13, marginBottom: 12 }}>
+          Este time ainda não participou de nenhuma liga.
+        </p>
+      )}
+      {history.map(h => (
+        <div key={h.id} style={{
+          display: 'flex', flexDirection: 'column', gap: 4,
+          background: 'var(--bg-surface-2)', borderRadius: 10, padding: '10px 12px', marginBottom: 8,
+        }}>
+          {editEntry?.id === h.id ? (
+            <TeamLeagueHistoryForm
+              teamId={team.id}
+              leagues={leagues}
+              usedKeys={usedKeys}
+              entry={h}
+              onSave={async () => { setEditEntry(null); await refresh(); }}
+              onCancel={() => setEditEntry(null)}
+            />
+          ) : (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {h.league_image
+                    ? <img src={`${UPLOADS}${h.league_image}`} alt="" width={20} height={20} style={{ borderRadius: 3, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
+                    : <span style={{ width: 20, height: 20, background: 'var(--bg-surface-3)', borderRadius: 3, display: 'inline-block' }} />}
+                  <span style={{ fontWeight: 600, fontSize: 13 }}>{h.league_name}</span>
+                  {h.season && <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{h.season}</span>}
+                  {h.champion && (
+                    <span style={{ fontSize: 11, background: 'linear-gradient(135deg,#b8860b,#ffd700,#b8860b)', color: '#3b2800', borderRadius: 10, padding: '1px 7px', fontWeight: 700 }}>
+                      🏆 Campeão
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <button className="card-action-btn edit" title="Editar" onClick={() => { setShowForm(false); setEditEntry(h); }}>
+                    <Ic.Edit />
+                  </button>
+                  <button className="card-action-btn del" title="Remover" onClick={() => handleDelete(h.id)}>
+                    <Ic.Trash />
+                  </button>
+                </div>
+              </div>
+              {h.placement && (
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', paddingLeft: 28 }}>
+                  {placementLabel(h.placement)}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      ))}
+
+      {showForm && !editEntry && (
+        <TeamLeagueHistoryForm
+          teamId={team.id}
+          leagues={leagues}
+          usedKeys={usedKeys}
+          entry={null}
+          onSave={async () => { setShowForm(false); await refresh(); }}
+          onCancel={() => setShowForm(false)}
+        />
+      )}
+
+      {!showForm && !editEntry && (
+        <button className="btn-secondary" style={{ fontSize: 12, marginTop: 4 }} onClick={() => setShowForm(true)}>
+          <Ic.Plus /> Adicionar Liga
+        </button>
+      )}
+    </div>
+  );
+}
+
+function TeamModal({ team, leagues, onClose, onSave, onHistoryChange }) {
+  const [activeTab, setActiveTab] = useState('dados');
   const [form, setForm] = useState({
     name: team?.name ?? '',
-    city: team?.city ?? '',
+    country: team?.country ?? '',
     founded_year: team?.founded_year ?? '',
-    league_id: team?.league_id ?? null,
     image: null,
   });
   const [preview, setPreview] = useState(team?.image_path ? `${UPLOADS}${team.image_path}` : null);
@@ -694,9 +985,8 @@ function TeamModal({ team, leagues, onClose, onSave }) {
     setError('');
     const fd = new FormData();
     fd.append('name', form.name.trim());
-    fd.append('city', form.city.trim());
+    fd.append('country', form.country.trim());
     fd.append('founded_year', form.founded_year);
-    if (form.league_id != null) fd.append('league_id', form.league_id);
     if (form.image) fd.append('image', form.image);
     try {
       await onSave(fd, team?.id);
@@ -707,59 +997,74 @@ function TeamModal({ team, leagues, onClose, onSave }) {
     }
   };
 
+  const tabStyle = (tab) => ({
+    padding: '8px 18px', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13,
+    borderBottom: activeTab === tab ? '2px solid var(--accent)' : '2px solid transparent',
+    color: activeTab === tab ? 'var(--accent)' : 'var(--text-secondary)',
+    background: 'transparent',
+  });
+
   return (
     <div className="modal-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="team-modal-title">
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="team-modal-title" style={{ maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
         <div className="modal-header">
           <h2 className="modal-title" id="team-modal-title">{team ? 'Editar Time' : 'Novo Time'}</h2>
           <button className="modal-close" onClick={onClose} aria-label="Fechar"><Ic.X /></button>
         </div>
-        <form className="modal-body" onSubmit={handleSubmit}>
-          <div className="img-upload img-upload--square">
-            <input type="file" accept="image/*" onChange={handleFile} aria-label="Escudo do time" />
-            {preview ? (
-              <>
-                <img src={preview} className="img-preview" alt="Pré-visualização" style={{ objectFit: 'contain' }} />
-                <div className="img-preview-overlay"><Ic.Camera /> Trocar escudo</div>
-              </>
-            ) : (
-              <div className="img-upload-placeholder">
-                <span className="up-icon"><Ic.Camera /></span>
-                <span className="up-label">Escudo do time</span>
-                <span className="up-hint">PNG, JPG, WebP — máx. 5 MB</span>
+
+        {team && (
+          <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', padding: '0 20px' }}>
+            <button style={tabStyle('dados')} onClick={() => setActiveTab('dados')}>Dados</button>
+            <button style={tabStyle('ligas')} onClick={() => setActiveTab('ligas')}>Ligas & Histórico</button>
+          </div>
+        )}
+
+        {activeTab === 'dados' && (
+          <form className="modal-body" onSubmit={handleSubmit} style={{ overflowY: 'auto' }}>
+            <div className="img-upload img-upload--square">
+              <input type="file" accept="image/*" onChange={handleFile} aria-label="Escudo do time" />
+              {preview ? (
+                <>
+                  <img src={preview} className="img-preview" alt="Pré-visualização" style={{ objectFit: 'contain' }} />
+                  <div className="img-preview-overlay"><Ic.Camera /> Trocar escudo</div>
+                </>
+              ) : (
+                <div className="img-upload-placeholder">
+                  <span className="up-icon"><Ic.Camera /></span>
+                  <span className="up-label">Escudo do time</span>
+                  <span className="up-hint">PNG, JPG, WebP — máx. 5 MB</span>
+                </div>
+              )}
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="tm-name">Nome do Time *</label>
+              <input id="tm-name" className="form-input" value={form.name} onChange={set('name')} placeholder="Ex: Flamengo" autoFocus />
+            </div>
+            <div className="form-row">
+              <div className="form-group">
+                <label className="form-label" htmlFor="tm-country">País</label>
+                <input id="tm-country" className="form-input" value={form.country} onChange={set('country')} placeholder="Ex: Brasil" />
               </div>
-            )}
-          </div>
-          <div className="form-group">
-            <label className="form-label" htmlFor="tm-name">Nome do Time *</label>
-            <input id="tm-name" className="form-input" value={form.name} onChange={set('name')} placeholder="Ex: Flamengo" autoFocus />
-          </div>
-          <div className="form-row">
-            <div className="form-group">
-              <label className="form-label" htmlFor="tm-city">Cidade</label>
-              <input id="tm-city" className="form-input" value={form.city} onChange={set('city')} placeholder="Ex: Rio de Janeiro" />
+              <div className="form-group">
+                <label className="form-label" htmlFor="tm-year">Fundação</label>
+                <input id="tm-year" className="form-input" type="number" value={form.founded_year} onChange={set('founded_year')} placeholder="Ex: 1895" min="1800" max={new Date().getFullYear()} />
+              </div>
             </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="tm-year">Fundação</label>
-              <input id="tm-year" className="form-input" type="number" value={form.founded_year} onChange={set('founded_year')} placeholder="Ex: 1895" min="1800" max={new Date().getFullYear()} />
+            {error && <p style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 12 }}>{error}</p>}
+            <div className="modal-footer">
+              <button type="button" className="btn-secondary" onClick={onClose}>Cancelar</button>
+              <button type="submit" className="btn-primary" disabled={saving} onClick={addRipple}>
+                <Ic.Plus />{saving ? 'Salvando…' : team ? 'Salvar alterações' : 'Adicionar time'}
+              </button>
             </div>
+          </form>
+        )}
+
+        {activeTab === 'ligas' && team && (
+          <div className="modal-body" style={{ overflowY: 'auto' }}>
+            <TeamLeagueHistoryTab team={team} leagues={leagues} onChanged={onHistoryChange} />
           </div>
-          <div className="form-group">
-            <label className="form-label">Liga</label>
-            <LeagueSelectDropdown
-              leagues={leagues}
-              value={form.league_id}
-              onChange={id => setForm(f => ({ ...f, league_id: id }))}
-            />
-          </div>
-          {error && <p style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 12 }}>{error}</p>}
-          <div className="modal-footer">
-            <button type="button" className="btn-secondary" onClick={onClose}>Cancelar</button>
-            <button type="submit" className="btn-primary" disabled={saving} onClick={addRipple}>
-              <Ic.Plus />{saving ? 'Salvando…' : team ? 'Salvar alterações' : 'Adicionar time'}
-            </button>
-          </div>
-        </form>
+        )}
       </div>
     </div>
   );
@@ -767,16 +1072,21 @@ function TeamModal({ team, leagues, onClose, onSave }) {
 
 // ── Player Components ─────────────────────────────────────────────────────────
 
-function PlayerCard({ player, index, exiting, onEdit, onDelete }) {
+function PlayerCard({ player, index, exiting, onEdit, onDelete, onProfile }) {
+  const history = player.history || [];
+  const isChampion = history.some(h => h.champion);
+  const leagueCount = history.length;
+
   return (
     <article
       className={`card player-card${exiting ? ' exiting' : ''}`}
-      style={{ '--delay': `${index * 55}ms` }}
+      style={{ '--delay': `${index * 55}ms`, cursor: 'pointer' }}
+      onClick={() => onProfile(player)}
     >
       <div className="player-card-photo-wrapper">
         <PlayerPhoto src={player.image_path} alt={player.name} />
         <div className="player-photo-gradient" />
-        <div className="card-actions">
+        <div className="card-actions" onClick={e => e.stopPropagation()}>
           <button className="card-action-btn edit" title="Editar jogador" onClick={() => onEdit(player)}>
             <Ic.Edit />
           </button>
@@ -784,10 +1094,16 @@ function PlayerCard({ player, index, exiting, onEdit, onDelete }) {
             <Ic.Trash />
           </button>
         </div>
+        {isChampion && (
+          <div style={{ position: 'absolute', top: 8, left: 8, fontSize: 18, filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.6))' }} title="Campeão">🏆</div>
+        )}
         <div className="player-photo-name">{player.name}</div>
         <div className="player-stats-row">
           <span className="player-stat-badge">⚽ {player.goals}</span>
           <span className="player-stat-badge">🅰️ {player.assists}</span>
+          {leagueCount > 0 && (
+            <span className="player-stat-badge">{leagueCount} {leagueCount === 1 ? 'liga' : 'ligas'}</span>
+          )}
         </div>
       </div>
       <div className="player-card-body">
@@ -797,18 +1113,25 @@ function PlayerCard({ player, index, exiting, onEdit, onDelete }) {
   );
 }
 
-function PlayerRow({ player, index, exiting, onEdit, onDelete }) {
+function PlayerRow({ player, index, exiting, onEdit, onDelete, onProfile }) {
+  const history = player.history || [];
+  const isChampion = history.some(h => h.champion);
   return (
-    <tr style={{ '--delay': `${index * 40}ms`, opacity: exiting ? 0 : 1, transition: 'opacity 0.3s ease' }}>
+    <tr style={{ '--delay': `${index * 40}ms`, opacity: exiting ? 0 : 1, transition: 'opacity 0.3s ease', cursor: 'pointer' }}
+        onClick={() => onProfile(player)}>
       <td className="list-thumb-cell">
         <PlayerListThumb src={player.image_path} alt={player.name} />
       </td>
-      <td><span className="list-name">{player.name}</span></td>
+      <td>
+        <span className="list-name">{player.name}</span>
+        {isChampion && <span style={{ marginLeft: 6 }} title="Campeão">🏆</span>}
+      </td>
       <td><span className="list-muted">{player.goals}</span></td>
       <td><span className="list-muted">{player.assists}</span></td>
+      <td><span className="list-muted">{history.length || '—'}</span></td>
       <td><TeamBadge name={player.team_name} image={player.team_image} /></td>
       <td>
-        <div className="list-actions">
+        <div className="list-actions" onClick={e => e.stopPropagation()}>
           <button className="card-action-btn edit" title="Editar" onClick={() => onEdit(player)}>
             <Ic.Edit />
           </button>
@@ -821,14 +1144,261 @@ function PlayerRow({ player, index, exiting, onEdit, onDelete }) {
   );
 }
 
-function PlayerModal({ player, teams, onClose, onSave }) {
+function PlayerHistoryForm({ playerId, leagues, teams, usedIds, entry, onSave, onCancel }) {
+  const available = entry
+    ? leagues
+    : leagues.filter(l => !usedIds.includes(l.id));
+
+  const [form, setForm] = useState({
+    league_id: entry?.league_id ?? null,
+    team_id: entry?.team_id ?? null,
+    season: entry?.season ?? '',
+    goals: entry?.goals ?? 0,
+    assists: entry?.assists ?? 0,
+    placement: entry?.placement ?? '',
+    champion: entry?.champion ?? false,
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!entry && !form.league_id) { setError('Selecione uma liga.'); return; }
+    setSaving(true);
+    setError('');
+    try {
+      const body = {
+        team_id: form.team_id,
+        season: form.season.trim() || null,
+        goals: parseInt(form.goals) || 0,
+        assists: parseInt(form.assists) || 0,
+        placement: form.placement !== '' ? parseInt(form.placement) : null,
+        champion: form.champion,
+      };
+      let res;
+      if (entry) {
+        res = await fetch(`/api/players/${playerId}/history/${entry.id}`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        });
+      } else {
+        body.league_id = form.league_id;
+        res = await fetch(`/api/players/${playerId}/history`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        });
+      }
+      const data = await res.json();
+      if (!res.ok) { setError(data.error || 'Erro ao salvar.'); setSaving(false); return; }
+      // data = { history_entry, player_totals }
+      await onSave(data.player_totals, !!entry);
+    } catch {
+      setError('Erro ao salvar. Tente novamente.');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} style={{ background: 'var(--bg-surface-2)', borderRadius: 10, padding: 14, marginTop: 10 }}>
+      <div className="form-group" style={{ marginBottom: 10 }}>
+        <label className="form-label">Liga</label>
+        {entry ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', background: 'var(--bg-surface-3)', borderRadius: 8, fontSize: 13 }}>
+            {entry.league_image
+              ? <img src={`${UPLOADS}${entry.league_image}`} alt="" width={16} height={16} style={{ borderRadius: 2, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
+              : null}
+            <span>{entry.league_name}</span>
+          </div>
+        ) : (
+          <LeagueSelectDropdown leagues={available} value={form.league_id} onChange={id => setForm(f => ({ ...f, league_id: id }))} />
+        )}
+      </div>
+      <div className="form-group" style={{ marginBottom: 10 }}>
+        <label className="form-label">Time (nesta liga)</label>
+        <TeamSelectDropdown teams={teams} value={form.team_id} onChange={id => setForm(f => ({ ...f, team_id: id }))} placeholder="Sem time registrado" />
+      </div>
+      <div className="form-row" style={{ marginBottom: 10 }}>
+        <div className="form-group">
+          <label className="form-label" htmlFor="ph-season">Temporada</label>
+          <input id="ph-season" className="form-input" value={form.season} onChange={set('season')} placeholder="Ex: 2023/24" />
+        </div>
+        <div className="form-group">
+          <label className="form-label" htmlFor="ph-placement">Colocação</label>
+          <input id="ph-placement" className="form-input" type="number" min="1" value={form.placement} onChange={set('placement')} placeholder="Ex: 1" />
+        </div>
+      </div>
+      <div className="form-row" style={{ marginBottom: 10 }}>
+        <div className="form-group">
+          <label className="form-label" htmlFor="ph-goals">Gols</label>
+          <input id="ph-goals" className="form-input" type="number" min="0" value={form.goals} onChange={set('goals')} placeholder="0" />
+        </div>
+        <div className="form-group">
+          <label className="form-label" htmlFor="ph-assists">Assistências</label>
+          <input id="ph-assists" className="form-input" type="number" min="0" value={form.assists} onChange={set('assists')} placeholder="0" />
+        </div>
+      </div>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 10, cursor: 'pointer' }}>
+        <input type="checkbox" checked={form.champion} onChange={e => setForm(f => ({ ...f, champion: e.target.checked }))} />
+        🏆 Foi campeão nesta liga
+      </label>
+      {error && <p style={{ color: 'var(--danger)', fontSize: 12, marginBottom: 8 }}>{error}</p>}
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button type="submit" className="btn-primary" disabled={saving} style={{ fontSize: 12, padding: '6px 14px' }}>
+          {saving ? 'Salvando…' : entry ? 'Atualizar' : 'Adicionar'}
+        </button>
+        <button type="button" className="btn-secondary" onClick={onCancel} style={{ fontSize: 12, padding: '6px 14px' }}>
+          Cancelar
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function PlayerHistoryTab({ player, leagues, teams, onChanged }) {
+  const [history, setHistory] = useState(player?.history || []);
+  const [showForm, setShowForm] = useState(false);
+  const [editEntry, setEditEntry] = useState(null);
+  const [playerTotals, setPlayerTotals] = useState({ goals: player.goals ?? 0, assists: player.assists ?? 0 });
+  const [toast, setToast] = useState(null);
+  const toastTimer = useRef(null);
+
+  const showToast = (msg) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast(msg);
+    toastTimer.current = setTimeout(() => setToast(null), 4500);
+  };
+
+  const refreshHistory = async () => {
+    const res = await fetch(`/api/players/${player.id}/history`);
+    const data = await res.json();
+    setHistory(Array.isArray(data) ? data : []);
+  };
+
+  const applyTotals = (newTotals, prevTotals, isEdit) => {
+    if (!newTotals) return;
+    const goalDiff = newTotals.goals - prevTotals.goals;
+    const assistDiff = newTotals.assists - prevTotals.assists;
+    setPlayerTotals({ goals: newTotals.goals, assists: newTotals.assists });
+    onChanged(newTotals);
+    const action = isEdit ? 'atualizada' : 'salva';
+    let msg = `✅ Liga ${action}!`;
+    if (goalDiff !== 0 || assistDiff !== 0) {
+      const parts = [];
+      if (goalDiff !== 0) parts.push(`${goalDiff > 0 ? '+' : ''}${goalDiff} gols`);
+      if (assistDiff !== 0) parts.push(`${assistDiff > 0 ? '+' : ''}${assistDiff} assist.`);
+      msg += ` ${parts.join(', ')} → Total: ${newTotals.goals} ⚽ ${newTotals.assists} 🅰️`;
+    } else {
+      msg += ` Total: ${newTotals.goals} ⚽ ${newTotals.assists} 🅰️`;
+    }
+    showToast(msg);
+  };
+
+  const handleDelete = async (historyId) => {
+    const prev = { ...playerTotals };
+    const res = await fetch(`/api/players/${player.id}/history/${historyId}`, { method: 'DELETE' });
+    const data = await res.json();
+    await refreshHistory();
+    if (data.player_totals) {
+      setPlayerTotals({ goals: data.player_totals.goals, assists: data.player_totals.assists });
+      onChanged(data.player_totals);
+      const goalDiff = data.player_totals.goals - prev.goals;
+      const assistDiff = data.player_totals.assists - prev.assists;
+      let msg = `🗑️ Liga removida!`;
+      if (goalDiff !== 0 || assistDiff !== 0) {
+        const parts = [];
+        if (goalDiff !== 0) parts.push(`${goalDiff > 0 ? '+' : ''}${goalDiff} gols`);
+        if (assistDiff !== 0) parts.push(`${assistDiff > 0 ? '+' : ''}${assistDiff} assist.`);
+        msg += ` ${parts.join(', ')} → Total: ${data.player_totals.goals} ⚽ ${data.player_totals.assists} 🅰️`;
+      }
+      showToast(msg);
+    }
+  };
+
+  const usedIds = history.map(h => h.league_id);
+
+  return (
+    <div>
+      {history.length === 0 && !showForm && (
+        <p style={{ color: 'var(--text-secondary)', fontSize: 13, marginBottom: 12 }}>Nenhuma liga no histórico ainda.</p>
+      )}
+      {history.map(h => (
+        <div key={h.id} style={{
+          display: 'flex', flexDirection: 'column', gap: 4,
+          background: 'var(--bg-surface-2)', borderRadius: 10, padding: '10px 12px', marginBottom: 8,
+        }}>
+          {editEntry?.id === h.id ? (
+            <PlayerHistoryForm
+              playerId={player.id}
+              leagues={leagues}
+              teams={teams}
+              usedIds={usedIds}
+              entry={h}
+              onSave={async (newTotals, isEdit) => { const prev = { ...playerTotals }; setEditEntry(null); await refreshHistory(); applyTotals(newTotals, prev, isEdit); }}
+              onCancel={() => setEditEntry(null)}
+            />
+          ) : (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  {h.league_image
+                    ? <img src={`${UPLOADS}${h.league_image}`} alt="" width={20} height={20} style={{ borderRadius: 3, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
+                    : <span style={{ width: 20, height: 20, background: 'var(--bg-surface-3)', borderRadius: 3, display: 'inline-block' }} />}
+                  <span style={{ fontWeight: 600, fontSize: 13 }}>{h.league_name}</span>
+                  {h.season && <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{h.season}</span>}
+                  {h.champion && <span style={{ fontSize: 11, background: 'linear-gradient(135deg,#b8860b,#ffd700,#b8860b)', color: '#3b2800', borderRadius: 10, padding: '1px 7px', fontWeight: 700 }}>🏆 Campeão</span>}
+                </div>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <button className="card-action-btn edit" title="Editar" onClick={() => { setShowForm(false); setEditEntry(h); }}>
+                    <Ic.Edit />
+                  </button>
+                  <button className="card-action-btn del" title="Remover" onClick={() => handleDelete(h.id)}>
+                    <Ic.Trash />
+                  </button>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 12, fontSize: 12, color: 'var(--text-secondary)', paddingLeft: 28, flexWrap: 'wrap' }}>
+                <span>⚽ {h.goals} gols</span>
+                <span>🅰️ {h.assists} assist.</span>
+                {h.placement && <span>{placementLabel(h.placement)}</span>}
+                {h.team_name && <span>🛡️ {h.team_name}</span>}
+              </div>
+            </>
+          )}
+        </div>
+      ))}
+
+      {showForm && !editEntry && (
+        <PlayerHistoryForm
+          playerId={player.id}
+          leagues={leagues}
+          teams={teams}
+          usedIds={usedIds}
+          entry={null}
+          onSave={async (newTotals, isEdit) => { const prev = { ...playerTotals }; setShowForm(false); await refreshHistory(); applyTotals(newTotals, prev, isEdit); }}
+          onCancel={() => setShowForm(false)}
+        />
+      )}
+
+      {!showForm && !editEntry && (
+        <button className="btn-secondary" style={{ fontSize: 12, marginTop: 4 }} onClick={() => setShowForm(true)}>
+          <Ic.Plus /> Adicionar Liga
+        </button>
+      )}
+      <Toast message={toast} onDismiss={() => setToast(null)} />
+    </div>
+  );
+}
+
+function PlayerModal({ player, teams, leagues, onClose, onSave, onHistoryChange }) {
+  const [activeTab, setActiveTab] = useState('dados');
   const [form, setForm] = useState({
     name: player?.name ?? '',
-    goals: player?.goals ?? 0,
-    assists: player?.assists ?? 0,
     team_id: player?.team_id ?? null,
     image: null,
   });
+  const [displayTotals, setDisplayTotals] = useState({ goals: player?.goals ?? 0, assists: player?.assists ?? 0 });
+  const displayGoals = useCountUp(displayTotals.goals);
+  const displayAssists = useCountUp(displayTotals.assists);
   const [preview, setPreview] = useState(player?.image_path ? `${UPLOADS}${player.image_path}` : null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -849,8 +1419,6 @@ function PlayerModal({ player, teams, onClose, onSave }) {
     setError('');
     const fd = new FormData();
     fd.append('name', form.name.trim());
-    fd.append('goals', form.goals === '' ? 0 : form.goals);
-    fd.append('assists', form.assists === '' ? 0 : form.assists);
     fd.append('team_id', form.team_id ?? '');
     if (form.image) fd.append('image', form.image);
     try {
@@ -862,59 +1430,90 @@ function PlayerModal({ player, teams, onClose, onSave }) {
     }
   };
 
+  const tabStyle = (tab) => ({
+    padding: '8px 18px', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13,
+    borderBottom: activeTab === tab ? '2px solid var(--accent)' : '2px solid transparent',
+    color: activeTab === tab ? 'var(--accent)' : 'var(--text-secondary)',
+    background: 'transparent',
+  });
+
   return (
     <div className="modal-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="player-modal-title">
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="player-modal-title" style={{ maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
         <div className="modal-header">
           <h2 className="modal-title" id="player-modal-title">{player ? 'Editar Jogador' : 'Novo Jogador'}</h2>
           <button className="modal-close" onClick={onClose} aria-label="Fechar"><Ic.X /></button>
         </div>
-        <form className="modal-body" onSubmit={handleSubmit}>
-          <div className="img-upload img-upload--player">
-            <input type="file" accept="image/*" onChange={handleFile} aria-label="Foto do jogador" />
-            {preview ? (
-              <>
-                <img src={preview} className="img-preview" alt="Pré-visualização" />
-                <div className="img-preview-overlay"><Ic.Camera /> Trocar foto</div>
-              </>
-            ) : (
-              <div className="img-upload-placeholder">
-                <span className="up-icon"><Ic.Camera /></span>
-                <span className="up-label">Foto do jogador</span>
-                <span className="up-hint">PNG, JPG, WebP — máx. 5 MB</span>
-              </div>
-            )}
-          </div>
-          <div className="form-group">
-            <label className="form-label" htmlFor="pl-name">Nome do Jogador *</label>
-            <input id="pl-name" className="form-input" value={form.name} onChange={set('name')} placeholder="Ex: Ronaldo" autoFocus />
-          </div>
-          <div className="form-row">
-            <div className="form-group">
-              <label className="form-label" htmlFor="pl-goals">Gols</label>
-              <input id="pl-goals" className="form-input" type="number" value={form.goals} onChange={set('goals')} min="0" placeholder="0" />
+
+        {player && (
+          <>
+            <div style={{ display: 'flex', gap: 20, padding: '8px 20px', background: 'var(--bg-surface-2)', borderBottom: '1px solid var(--border)', fontSize: 13 }}>
+              <span>⚽ <strong>{displayGoals}</strong> gols</span>
+              <span>🅰️ <strong>{displayAssists}</strong> assist.</span>
+            </div>
+            <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', padding: '0 20px' }}>
+              <button style={tabStyle('dados')} onClick={() => setActiveTab('dados')}>Dados</button>
+              <button style={tabStyle('historico')} onClick={() => setActiveTab('historico')}>Histórico de Ligas</button>
+            </div>
+          </>
+        )}
+
+        {activeTab === 'dados' && (
+          <form className="modal-body" onSubmit={handleSubmit} style={{ overflowY: 'auto' }}>
+            <div className="img-upload img-upload--player">
+              <input type="file" accept="image/*" onChange={handleFile} aria-label="Foto do jogador" />
+              {preview ? (
+                <>
+                  <img src={preview} className="img-preview" alt="Pré-visualização" />
+                  <div className="img-preview-overlay"><Ic.Camera /> Trocar foto</div>
+                </>
+              ) : (
+                <div className="img-upload-placeholder">
+                  <span className="up-icon"><Ic.Camera /></span>
+                  <span className="up-label">Foto do jogador</span>
+                  <span className="up-hint">PNG, JPG, WebP — máx. 5 MB</span>
+                </div>
+              )}
             </div>
             <div className="form-group">
-              <label className="form-label" htmlFor="pl-assists">Assistências</label>
-              <input id="pl-assists" className="form-input" type="number" value={form.assists} onChange={set('assists')} min="0" placeholder="0" />
+              <label className="form-label" htmlFor="pl-name">Nome do Jogador *</label>
+              <input id="pl-name" className="form-input" value={form.name} onChange={set('name')} placeholder="Ex: Ronaldo" autoFocus />
             </div>
-          </div>
-          <div className="form-group">
-            <label className="form-label">Time</label>
-            <TeamSelectDropdown
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--bg-surface-2)', borderRadius: 8, padding: '9px 12px', marginBottom: 12, fontSize: 12, color: 'var(--text-secondary)' }}>
+              <span style={{ fontSize: 16 }}>⚽</span>
+              Gols e assistências são calculados automaticamente a partir do histórico de ligas.
+            </div>
+            <div className="form-group">
+              <label className="form-label">Time</label>
+              <TeamSelectDropdown
+                teams={teams}
+                value={form.team_id}
+                onChange={id => setForm(f => ({ ...f, team_id: id }))}
+              />
+            </div>
+            {error && <p style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 12 }}>{error}</p>}
+            <div className="modal-footer">
+              <button type="button" className="btn-secondary" onClick={onClose}>Cancelar</button>
+              <button type="submit" className="btn-primary" disabled={saving} onClick={addRipple}>
+                <Ic.Plus />{saving ? 'Salvando…' : player ? 'Salvar alterações' : 'Adicionar jogador'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {activeTab === 'historico' && player && (
+          <div className="modal-body" style={{ overflowY: 'auto' }}>
+            <PlayerHistoryTab
+              player={player}
+              leagues={leagues}
               teams={teams}
-              value={form.team_id}
-              onChange={id => setForm(f => ({ ...f, team_id: id }))}
+              onChanged={(newTotals) => {
+                if (newTotals) setDisplayTotals({ goals: newTotals.goals, assists: newTotals.assists });
+                onHistoryChange();
+              }}
             />
           </div>
-          {error && <p style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 12 }}>{error}</p>}
-          <div className="modal-footer">
-            <button type="button" className="btn-secondary" onClick={onClose}>Cancelar</button>
-            <button type="submit" className="btn-primary" disabled={saving} onClick={addRipple}>
-              <Ic.Plus />{saving ? 'Salvando…' : player ? 'Salvar alterações' : 'Adicionar jogador'}
-            </button>
-          </div>
-        </form>
+        )}
       </div>
     </div>
   );
@@ -944,26 +1543,144 @@ function PlayersHighlights({ players }) {
   const topAssist = [...players].sort((a, b) => b.assists - a.assists)[0];
   const topComplete = [...players].sort((a, b) => (b.goals + b.assists) - (a.goals + a.assists))[0];
 
+  const withTitles = players
+    .map(p => ({ ...p, titleCount: (p.history || []).filter(h => h.champion).length }))
+    .filter(p => p.titleCount > 0);
+  const topChampion = withTitles.length ? withTitles.sort((a, b) => b.titleCount - a.titleCount)[0] : null;
+
+  const topScorerGoals = topScorer.goals;
+  const topAssistCount = topAssist.assists;
+  const topCompleteCount = topComplete.goals + topComplete.assists;
+
   return (
     <div className="players-highlights">
       <HighlightCard
         medal="🥇"
         label="Artilheiro"
         player={topScorer}
-        stat={`${topScorer.goals} gol${topScorer.goals !== 1 ? 's' : ''}`}
+        stat={`${topScorerGoals} gol${topScorerGoals !== 1 ? 's' : ''}`}
       />
       <HighlightCard
         medal="🎯"
         label="Garçom"
         player={topAssist}
-        stat={`${topAssist.assists} assistência${topAssist.assists !== 1 ? 's' : ''}`}
+        stat={`${topAssistCount} assistência${topAssistCount !== 1 ? 's' : ''}`}
       />
       <HighlightCard
         medal="⭐"
         label="Mais Completo"
         player={topComplete}
-        stat={`${topComplete.goals + topComplete.assists} contribuições`}
+        stat={`${topCompleteCount} contribuições`}
       />
+      {topChampion && (
+        <HighlightCard
+          medal="🏆"
+          label="Mais Campeão"
+          player={topChampion}
+          stat={`${topChampion.titleCount} título${topChampion.titleCount !== 1 ? 's' : ''}`}
+        />
+      )}
+    </div>
+  );
+}
+
+// ── Player Profile ────────────────────────────────────────────────────────────
+
+function BigPlayerPhoto({ src, alt }) {
+  const [err, setErr] = useState(false);
+  if (!src || err) return <div style={{ width: 120, height: 120, borderRadius: '50%', background: 'var(--bg-surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 48 }}>👤</div>;
+  return <img src={`${UPLOADS}${src}`} alt={alt} style={{ width: 120, height: 120, borderRadius: '50%', objectFit: 'cover', border: '3px solid var(--border)' }} onError={() => setErr(true)} />;
+}
+
+function PlayerProfile({ player, onBack }) {
+  const history = player.history || [];
+  const totalGoals = player.goals;
+  const totalAssists = player.assists;
+  const totalTitles = history.filter(h => h.champion).length;
+  const leagueCount = history.length;
+
+  const placementIcon = (p) => {
+    if (!p) return null;
+    if (p === 1) return '🥇';
+    if (p === 2) return '🥈';
+    if (p === 3) return '🥉';
+    return `${p}º`;
+  };
+
+  return (
+    <div style={{ maxWidth: 680, margin: '0 auto', padding: '0 0 40px' }}>
+      <button className="btn-secondary" style={{ marginBottom: 24, fontSize: 13 }} onClick={onBack}>
+        ← Voltar
+      </button>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 24, background: 'var(--bg-surface)', borderRadius: 16, padding: 24, marginBottom: 24, border: '1px solid var(--border)' }}>
+        <BigPlayerPhoto src={player.image_path} alt={player.name} />
+        <div style={{ flex: 1 }}>
+          <h1 style={{ fontSize: 24, fontWeight: 800, marginBottom: 8 }}>{player.name}</h1>
+          <div style={{ marginBottom: 12 }}>
+            <TeamBadge name={player.team_name} image={player.team_image} />
+          </div>
+          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+            {[
+              { label: 'Gols', value: totalGoals, icon: '⚽' },
+              { label: 'Assist.', value: totalAssists, icon: '🅰️' },
+              { label: 'Títulos', value: totalTitles, icon: '🏆' },
+              { label: 'Ligas', value: leagueCount, icon: '🏟️' },
+            ].map(s => (
+              <div key={s.label} style={{ textAlign: 'center', background: 'var(--bg-surface-2)', borderRadius: 10, padding: '8px 16px', minWidth: 60 }}>
+                <div style={{ fontSize: 18 }}>{s.icon}</div>
+                <div style={{ fontSize: 20, fontWeight: 700 }}>{s.value}</div>
+                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{s.label}</div>
+              </div>
+            ))}
+          </div>
+          {history.some(h => h.goals > 0 || h.assists > 0) && (
+            <div style={{ marginTop: 14, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+              <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 6, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Detalhamento por liga</div>
+              {history.filter(h => h.goals > 0 || h.assists > 0).map(h => (
+                <div key={h.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, padding: '4px 0', borderBottom: '1px solid var(--border)' }}>
+                  <span style={{ color: 'var(--text)' }}>{h.league_name}{h.season ? ` · ${h.season}` : ''}</span>
+                  <span style={{ color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>{h.goals} ⚽ &nbsp;{h.assists} 🅰️</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {history.length > 0 && (
+        <div>
+          <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16 }}>Histórico de Ligas</h2>
+          <div style={{ position: 'relative', paddingLeft: 24 }}>
+            <div style={{ position: 'absolute', left: 8, top: 0, bottom: 0, width: 2, background: 'var(--border)' }} />
+            {history.map((h) => (
+              <div key={h.id} style={{ position: 'relative', marginBottom: 16 }}>
+                <div style={{ position: 'absolute', left: -20, top: 14, width: 10, height: 10, borderRadius: '50%', background: h.champion ? '#ffd700' : 'var(--accent)', border: '2px solid var(--bg-surface)' }} />
+                <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
+                    {h.league_image
+                      ? <img src={`${UPLOADS}${h.league_image}`} alt="" width={24} height={24} style={{ borderRadius: 4, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
+                      : null}
+                    <span style={{ fontWeight: 700, fontSize: 14 }}>{h.league_name}</span>
+                    {h.season && <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{h.season}</span>}
+                    {h.champion && <span style={{ fontSize: 11, background: 'linear-gradient(135deg,#b8860b,#ffd700,#b8860b)', color: '#3b2800', borderRadius: 10, padding: '1px 8px', fontWeight: 700 }}>🏆 Campeão</span>}
+                  </div>
+                  <div style={{ display: 'flex', gap: 16, fontSize: 13, color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
+                    <span>⚽ {h.goals} gols</span>
+                    <span>🅰️ {h.assists} assistências</span>
+                    {h.placement && <span>{placementIcon(h.placement)} {h.placement === 1 ? '1º lugar' : h.placement === 2 ? '2º lugar' : h.placement === 3 ? '3º lugar' : `${h.placement}º lugar`}</span>}
+                    {h.team_name && <span>🛡️ {h.team_name}</span>}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {history.length === 0 && (
+        <p style={{ color: 'var(--text-secondary)', textAlign: 'center', marginTop: 40 }}>Nenhum histórico de ligas registrado.</p>
+      )}
     </div>
   );
 }
@@ -973,6 +1690,7 @@ function PlayersHighlights({ players }) {
 function PlayersPage({ teamFilter, onTeamFilterChange }) {
   const [players, setPlayers] = useState([]);
   const [teams, setTeams] = useState([]);
+  const [leagues, setLeagues] = useState([]);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState(() => localStorage.getItem('fc-players-view') || 'grid');
   const [search, setSearch] = useState('');
@@ -980,6 +1698,7 @@ function PlayersPage({ teamFilter, onTeamFilterChange }) {
   const [modal, setModal] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [exitingIds, setExitingIds] = useState(new Set());
+  const [profilePlayer, setProfilePlayer] = useState(null);
 
   useEffect(() => { localStorage.setItem('fc-players-view', view); }, [view]);
 
@@ -1006,10 +1725,21 @@ function PlayersPage({ teamFilter, onTeamFilterChange }) {
     }
   }, []);
 
+  const fetchLeagues = useCallback(async () => {
+    try {
+      const res = await fetch(API_LEAGUES);
+      const data = await res.json();
+      setLeagues(Array.isArray(data) ? data : []);
+    } catch {
+      setLeagues([]);
+    }
+  }, []);
+
   useEffect(() => {
     fetchPlayers();
     fetchTeams();
-  }, [fetchPlayers, fetchTeams]);
+    fetchLeagues();
+  }, [fetchPlayers, fetchTeams, fetchLeagues]);
 
   const handleSave = async (formData, id) => {
     const res = await fetch(id ? `${API_PLAYERS}/${id}` : API_PLAYERS, {
@@ -1085,6 +1815,10 @@ function PlayersPage({ teamFilter, onTeamFilterChange }) {
       </div>
     );
   };
+
+  if (profilePlayer) {
+    return <PlayerProfile player={profilePlayer} onBack={() => setProfilePlayer(null)} />;
+  }
 
   return (
     <>
@@ -1173,6 +1907,7 @@ function PlayersPage({ teamFilter, onTeamFilterChange }) {
               exiting={exitingIds.has(player.id)}
               onEdit={p => setModal({ player: p })}
               onDelete={setDeleteTarget}
+              onProfile={setProfilePlayer}
             />
           ))}
         </div>
@@ -1185,6 +1920,7 @@ function PlayersPage({ teamFilter, onTeamFilterChange }) {
                 <th>Jogador</th>
                 <th>Gols</th>
                 <th>Assistências</th>
+                <th>Ligas</th>
                 <th>Time</th>
                 <th style={{ textAlign: 'right' }}>Ações</th>
               </tr>
@@ -1198,6 +1934,7 @@ function PlayersPage({ teamFilter, onTeamFilterChange }) {
                   exiting={exitingIds.has(player.id)}
                   onEdit={p => setModal({ player: p })}
                   onDelete={setDeleteTarget}
+                  onProfile={setProfilePlayer}
                 />
               ))}
             </tbody>
@@ -1209,8 +1946,10 @@ function PlayersPage({ teamFilter, onTeamFilterChange }) {
         <PlayerModal
           player={modal.player}
           teams={teams}
+          leagues={leagues}
           onClose={() => setModal(null)}
           onSave={handleSave}
+          onHistoryChange={fetchPlayers}
         />
       )}
       {deleteTarget && (
@@ -1225,14 +1964,102 @@ function PlayersPage({ teamFilter, onTeamFilterChange }) {
   );
 }
 
+// ── Team Profile ──────────────────────────────────────────────────────────────
+
+function TeamProfile({ teamId, onBack, onViewCoach }) {
+  const [team, setTeam] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    fetch(`/api/teams/${teamId}`)
+      .then(r => r.json())
+      .then(data => { setTeam(data); setLoading(false); })
+      .catch(() => setLoading(false));
+  }, [teamId]);
+
+  if (loading) return <div className="spinner-wrap"><div className="spinner" /></div>;
+  if (!team) return (
+    <div className="empty">
+      <div className="empty-icon">🛡️</div>
+      <h2 className="empty-title">Time não encontrado</h2>
+      <button className="btn-secondary" style={{ marginTop: 16 }} onClick={onBack}>← Voltar</button>
+    </div>
+  );
+
+  const coaches = team.coaches || [];
+  const leagues = team.leagues || [];
+
+  return (
+    <div style={{ maxWidth: 720, margin: '0 auto', padding: '0 0 40px' }}>
+      <button className="btn-secondary" style={{ marginBottom: 24, fontSize: 13 }} onClick={onBack}>← Voltar</button>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 24, background: 'var(--card-bg)', backdropFilter: 'blur(12px)', borderRadius: 16, padding: 24, marginBottom: 24, border: '1px solid var(--card-border)' }}>
+        <div style={{ width: 100, height: 100, flexShrink: 0 }}>
+          {team.image_path
+            ? <img src={`${UPLOADS}${team.image_path}`} alt={team.name} style={{ width: 100, height: 100, objectFit: 'contain', borderRadius: 12 }} onError={e => (e.target.style.display = 'none')} />
+            : <div style={{ width: 100, height: 100, background: 'var(--bg-surface-2)', borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 48 }}>🛡️</div>}
+        </div>
+        <div style={{ flex: 1 }}>
+          <h1 style={{ fontSize: 26, fontWeight: 800, marginBottom: 8 }}>{team.name}</h1>
+          <div style={{ display: 'flex', gap: 14, fontSize: 13, color: 'var(--text-secondary)', marginBottom: 14, flexWrap: 'wrap' }}>
+            {team.country && <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Ic.Globe />{team.country}</span>}
+            {team.founded_year && <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Ic.Calendar />{team.founded_year}</span>}
+            <span><Ic.Person /> {team.player_count || 0} jogadores</span>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {leagues.map(l => (
+              <span key={l.id} className="league-badge" title={l.league_name}>
+                {l.league_image && <img src={`${UPLOADS}${l.league_image}`} alt="" width={13} height={13} className="badge-logo" onError={e => (e.target.style.display = 'none')} />}
+                <span className="badge-text">{l.league_name}{l.champion ? ' 🏆' : ''}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {coaches.length > 0 && (
+        <div style={{ marginBottom: 28 }}>
+          <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 14 }}>Comissão Técnica</h2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 12 }}>
+            {coaches.map(c => (
+              <div
+                key={c.id}
+                style={{ background: 'var(--card-bg)', border: '1px solid var(--card-border)', borderRadius: 14, padding: 14, display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer', transition: 'border-color 0.2s ease' }}
+                onClick={() => onViewCoach?.(c.id)}
+                onMouseEnter={e => (e.currentTarget.style.borderColor = 'rgba(0,200,83,0.4)')}
+                onMouseLeave={e => (e.currentTarget.style.borderColor = 'var(--card-border)')}
+              >
+                {c.image_path
+                  ? <img src={`${UPLOADS}${c.image_path}`} alt="" style={{ width: 44, height: 44, borderRadius: '50%', objectFit: 'cover', objectPosition: 'top center', flexShrink: 0 }} onError={e => (e.target.style.display = 'none')} />
+                  : <div style={{ width: 44, height: 44, borderRadius: '50%', background: 'var(--bg-surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, flexShrink: 0 }}>📋</div>}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}</div>
+                  {c.country && <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{c.country}</div>}
+                  {c.title_count > 0 && <div style={{ fontSize: 11, color: '#d99e16' }}>🏆 {c.title_count} título{c.title_count !== 1 ? 's' : ''}</div>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {coaches.length === 0 && (
+        <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 20 }}>Nenhum técnico vinculado a este time.</p>
+      )}
+    </div>
+  );
+}
+
 // ── Teams Page ────────────────────────────────────────────────────────────────
 
-function TeamsPage({ leagues, leagueFilter, onLeagueFilterChange, onViewPlayers }) {
+function TeamsPage({ leagues, leagueFilter, onLeagueFilterChange, onViewPlayers, onViewCoach }) {
   const [teams, setTeams] = useState([]);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState(() => localStorage.getItem('fc-teams-view') || 'grid');
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState(null);
+  const [profileTeamId, setProfileTeamId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [exitingIds, setExitingIds] = useState(new Set());
 
@@ -1276,11 +2103,15 @@ function TeamsPage({ leagues, leagueFilter, onLeagueFilterChange, onViewPlayers 
     }
   };
 
+  if (profileTeamId) {
+    return <TeamProfile teamId={profileTeamId} onBack={() => setProfileTeamId(null)} onViewCoach={onViewCoach} />;
+  }
+
   let filtered = teams;
   if (leagueFilter === 0) {
-    filtered = filtered.filter(t => !t.league_id);
+    filtered = filtered.filter(t => !t.leagues || t.leagues.length === 0);
   } else if (leagueFilter != null) {
-    filtered = filtered.filter(t => t.league_id === leagueFilter);
+    filtered = filtered.filter(t => (t.leagues || []).some(l => l.league_id === leagueFilter));
   }
   if (search) {
     filtered = filtered.filter(t => t.name.toLowerCase().includes(search.toLowerCase()));
@@ -1396,6 +2227,7 @@ function TeamsPage({ leagues, leagueFilter, onLeagueFilterChange, onViewPlayers 
               onEdit={t => setModal({ team: t })}
               onDelete={setDeleteTarget}
               onViewPlayers={onViewPlayers}
+              onProfile={setProfileTeamId}
             />
           ))}
         </div>
@@ -1406,9 +2238,9 @@ function TeamsPage({ leagues, leagueFilter, onLeagueFilterChange, onViewPlayers 
               <tr>
                 <th aria-label="Escudo" />
                 <th>Time</th>
-                <th>Cidade</th>
+                <th>País</th>
                 <th>Fundação</th>
-                <th>Liga</th>
+                <th>Ligas</th>
                 <th>Jogadores</th>
                 <th style={{ textAlign: 'right' }}>Ações</th>
               </tr>
@@ -1423,6 +2255,7 @@ function TeamsPage({ leagues, leagueFilter, onLeagueFilterChange, onViewPlayers 
                   onEdit={t => setModal({ team: t })}
                   onDelete={setDeleteTarget}
                   onViewPlayers={onViewPlayers}
+                  onProfile={setProfileTeamId}
                 />
               ))}
             </tbody>
@@ -1436,6 +2269,7 @@ function TeamsPage({ leagues, leagueFilter, onLeagueFilterChange, onViewPlayers 
           leagues={leagues}
           onClose={() => setModal(null)}
           onSave={handleSave}
+          onHistoryChange={fetchTeams}
         />
       )}
       {deleteTarget && (
@@ -1450,12 +2284,116 @@ function TeamsPage({ leagues, leagueFilter, onLeagueFilterChange, onViewPlayers 
   );
 }
 
+// ── League Profile ────────────────────────────────────────────────────────────
+
+function LeagueProfile({ leagueId, onBack, onViewCoach }) {
+  const [league, setLeague] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    fetch(`/api/leagues/${leagueId}`)
+      .then(r => r.json())
+      .then(data => { setLeague(data); setLoading(false); })
+      .catch(() => setLoading(false));
+  }, [leagueId]);
+
+  if (loading) return <div className="spinner-wrap"><div className="spinner" /></div>;
+  if (!league) return (
+    <div className="empty">
+      <div className="empty-icon">⚽</div>
+      <h2 className="empty-title">Liga não encontrada</h2>
+      <button className="btn-secondary" style={{ marginTop: 16 }} onClick={onBack}>← Voltar</button>
+    </div>
+  );
+
+  const coaches = league.coaches || [];
+  const champions = league.champions || [];
+  const teams = league.teams || [];
+
+  return (
+    <div style={{ maxWidth: 720, margin: '0 auto', padding: '0 0 40px' }}>
+      <button className="btn-secondary" style={{ marginBottom: 24, fontSize: 13 }} onClick={onBack}>← Voltar</button>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 24, background: 'var(--card-bg)', backdropFilter: 'blur(12px)', borderRadius: 16, padding: 24, marginBottom: 24, border: '1px solid var(--card-border)' }}>
+        <div style={{ width: 90, height: 90, flexShrink: 0 }}>
+          {league.image_path
+            ? <img src={`${UPLOADS}${league.image_path}`} alt={league.name} style={{ width: 90, height: 90, objectFit: 'cover', borderRadius: 12 }} onError={e => (e.target.style.display = 'none')} />
+            : <div style={{ width: 90, height: 90, background: 'var(--bg-surface-2)', borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 44 }}>⚽</div>}
+        </div>
+        <div style={{ flex: 1 }}>
+          <h1 style={{ fontSize: 26, fontWeight: 800, marginBottom: 8 }}>{league.name}</h1>
+          <div style={{ display: 'flex', gap: 14, fontSize: 13, color: 'var(--text-secondary)', marginBottom: 12, flexWrap: 'wrap' }}>
+            {league.country && <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Ic.Globe />{league.country}</span>}
+            {league.season && <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Ic.Calendar />{league.season}</span>}
+            <span><Ic.Shield /> {league.team_count || 0} times</span>
+          </div>
+        </div>
+      </div>
+
+      {champions.length > 0 && (
+        <div style={{ marginBottom: 24 }}>
+          <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 12 }}>Campeões</h2>
+          {champions.slice(0, 5).map((c, i) => (
+            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', background: 'var(--card-bg)', borderRadius: 10, marginBottom: 6, border: '1px solid rgba(217,158,22,0.3)' }}>
+              <span style={{ fontSize: 14 }}>🏆</span>
+              {c.team_image && <img src={`${UPLOADS}${c.team_image}`} alt="" width={20} height={20} style={{ borderRadius: 3, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />}
+              <span style={{ fontWeight: 600, fontSize: 13 }}>{c.team_name}</span>
+              {c.season && <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{c.season}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {coaches.length > 0 && (
+        <div style={{ marginBottom: 28 }}>
+          <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 14 }}>Técnicos</h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {coaches.map((c, i) => (
+              <div
+                key={i}
+                style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--card-bg)', border: '1px solid var(--card-border)', borderRadius: 12, padding: '10px 14px', cursor: 'pointer', transition: 'border-color 0.2s ease' }}
+                onClick={() => onViewCoach?.(c.id)}
+                onMouseEnter={e => (e.currentTarget.style.borderColor = 'rgba(0,200,83,0.4)')}
+                onMouseLeave={e => (e.currentTarget.style.borderColor = 'var(--card-border)')}
+              >
+                {c.image_path
+                  ? <img src={`${UPLOADS}${c.image_path}`} alt="" style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', objectPosition: 'top center', flexShrink: 0 }} onError={e => (e.target.style.display = 'none')} />
+                  : <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--bg-surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, flexShrink: 0 }}>📋</div>}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ fontWeight: 600, fontSize: 14 }}>{c.name}</span>
+                  {c.team_name && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                      {c.team_image && <img src={`${UPLOADS}${c.team_image}`} alt="" width={13} height={13} style={{ borderRadius: 2, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />}
+                      <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{c.team_name}</span>
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 12, fontSize: 12, color: 'var(--text-secondary)', flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  {c.season && <span>{c.season}</span>}
+                  {c.placement && <span>{placementLabel(c.placement)}</span>}
+                  {c.champion && <span style={{ background: 'linear-gradient(135deg,#b8860b,#ffd700,#b8860b)', color: '#3b2800', borderRadius: 10, padding: '1px 7px', fontWeight: 700 }}>🏆</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {coaches.length === 0 && (
+        <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>Nenhum técnico registrado nesta liga.</p>
+      )}
+    </div>
+  );
+}
+
 // ── Main App ──────────────────────────────────────────────────────────────────
 export default function App() {
   const [theme, setTheme] = useState(getInitialTheme);
   const [activePage, setActivePage] = useState('leagues');
   const [teamLeagueFilter, setTeamLeagueFilter] = useState(null);
   const [playerTeamFilter, setPlayerTeamFilter] = useState(null);
+  const [coachProfileTarget, setCoachProfileTarget] = useState(null);
 
   // Leagues state
   const [leagues, setLeagues] = useState([]);
@@ -1465,6 +2403,7 @@ export default function App() {
   const [modal, setModal] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [exitingIds, setExitingIds] = useState(new Set());
+  const [profileLeagueId, setProfileLeagueId] = useState(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -1521,6 +2460,11 @@ export default function App() {
     setActivePage('players');
   };
 
+  const viewCoach = (coachId) => {
+    setCoachProfileTarget(coachId);
+    setActivePage('coaches');
+  };
+
   const toggleTheme = (e) => {
     addRipple(e);
     setTheme(t => t === 'dark' ? 'light' : 'dark');
@@ -1563,6 +2507,13 @@ export default function App() {
               >
                 <Ic.Person /> Jogadores
               </button>
+              <button
+                className={`nav-tab${activePage === 'coaches' ? ' active' : ''}`}
+                onClick={() => setActivePage('coaches')}
+                aria-current={activePage === 'coaches' ? 'page' : undefined}
+              >
+                <Ic.Clipboard /> Técnicos
+              </button>
             </nav>
 
             <div className="flex-1" />
@@ -1581,7 +2532,10 @@ export default function App() {
         {/* ── Main ── */}
         <main className="main">
           {/* ── Leagues Page ── */}
-          {activePage === 'leagues' && (
+          {activePage === 'leagues' && profileLeagueId && (
+            <LeagueProfile leagueId={profileLeagueId} onBack={() => setProfileLeagueId(null)} onViewCoach={viewCoach} />
+          )}
+          {activePage === 'leagues' && !profileLeagueId && (
             <>
               <div className="page-toolbar">
                 <div className="toolbar-left">
@@ -1660,6 +2614,7 @@ export default function App() {
                       onEdit={l => setModal({ league: l })}
                       onDelete={setDeleteTarget}
                       onViewTeams={viewTeamsByLeague}
+                      onProfile={setProfileLeagueId}
                     />
                   ))}
                 </div>
@@ -1671,7 +2626,8 @@ export default function App() {
                         <th aria-label="Foto" />
                         <th>Liga</th>
                         <th>País</th>
-                        <th>Fundação</th>
+                        <th>Temporada</th>
+                        <th>Último Campeão</th>
                         <th>Times</th>
                         <th style={{ textAlign: 'right' }}>Ações</th>
                       </tr>
@@ -1686,6 +2642,7 @@ export default function App() {
                           onEdit={l => setModal({ league: l })}
                           onDelete={setDeleteTarget}
                           onViewTeams={viewTeamsByLeague}
+                          onProfile={setProfileLeagueId}
                         />
                       ))}
                     </tbody>
@@ -1702,6 +2659,7 @@ export default function App() {
               leagueFilter={teamLeagueFilter}
               onLeagueFilterChange={setTeamLeagueFilter}
               onViewPlayers={viewPlayersByTeam}
+              onViewCoach={viewCoach}
             />
           )}
 
@@ -1710,6 +2668,14 @@ export default function App() {
             <PlayersPage
               teamFilter={playerTeamFilter}
               onTeamFilterChange={setPlayerTeamFilter}
+            />
+          )}
+
+          {/* ── Coaches Page ── */}
+          {activePage === 'coaches' && (
+            <CoachesPage
+              profileTarget={coachProfileTarget}
+              onClearTarget={() => setCoachProfileTarget(null)}
             />
           )}
         </main>
