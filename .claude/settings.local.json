@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mkdir -p \"c:/Users/2273129/source/repos/FootLog/fc-companion-v3/backend/routes\" \"c:/Users/2273129/source/repos/FootLog/fc-companion-v3/backend/uploads\" \"c:/Users/2273129/source/repos/FootLog/fc-companion-v3/frontend/src\" && echo \"Directories created\")",
+      "Bash(rtk git *)"
+    ],
+    "additionalDirectories": [
+      "c:\\Users\\2273129\\source\\repos\\FootLog\\fc-companion-v3\\backend"
+    ]
+  }
+}
