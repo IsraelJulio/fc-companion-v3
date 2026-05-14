@@ -1773,3 +1773,242 @@ body {
   margin-left: auto;
   margin-right: auto;
 }
+
+/* =========================================================
+   Weekly Highlights — Modal de jogadores
+   ========================================================= */
+.wh-players-modal {
+  max-width: 860px;
+  width: 96vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.wh-players-body {
+  display: grid;
+  grid-template-columns: 320px 1fr;
+  gap: 20px;
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+}
+
+@media (max-width: 680px) {
+  .wh-players-body {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+}
+
+/* Coluna dos slots */
+.wh-slots-col {
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.wh-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 10px;
+  padding: 7px 10px;
+  margin-bottom: 6px;
+  border: 1.5px solid var(--card-border);
+  background: var(--card-bg);
+  transition: border-color 0.18s ease, background 0.18s ease;
+  cursor: default;
+  position: relative;
+  min-height: 50px;
+}
+
+.wh-slot--empty {
+  border-style: dashed;
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.wh-slot--empty:hover {
+  border-color: var(--accent);
+  opacity: 1;
+  background: var(--accent-glow);
+}
+
+.wh-slot--filled {
+  cursor: grab;
+}
+
+.wh-slot--filled:active {
+  cursor: grabbing;
+}
+
+.wh-slot--dragover {
+  border-color: var(--accent);
+  background: var(--accent-glow);
+  transform: scale(1.01);
+}
+
+.wh-slot--dragging {
+  opacity: 0.45;
+}
+
+.wh-slot-num {
+  font-size: 13px;
+  font-weight: 800;
+  min-width: 20px;
+  color: var(--text-secondary);
+}
+
+.wh-slot-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wh-slot-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wh-slot-team {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wh-slot-note {
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-style: italic;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wh-slot-actions {
+  display: none;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.wh-slot--filled:hover .wh-slot-actions {
+  display: flex;
+}
+
+.wh-slot--filled:hover .wh-drag-hint {
+  display: none;
+}
+
+.wh-drag-hint {
+  color: var(--text-secondary);
+  opacity: 0.5;
+  flex-shrink: 0;
+}
+
+.wh-slot-empty-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Coluna de busca */
+.wh-search-col {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.wh-add-form {
+  background: var(--bg-surface-2);
+  border-radius: 10px;
+  padding: 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--accent);
+}
+
+.wh-player-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wh-player-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.wh-player-item:hover {
+  background: var(--bg-surface-2);
+  border-color: var(--card-border);
+}
+
+.wh-player-item--selected {
+  background: var(--accent-glow);
+  border-color: var(--accent);
+}
+
+.wh-player-item--in-list {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.wh-player-item--in-list:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+/* =========================================================
+   Weekly Highlights — Cards de semana
+   ========================================================= */
+.wh-week-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  padding: 12px 16px;
+  transition: border-color 0.2s ease;
+}
+
+.wh-week-card:hover {
+  border-color: rgba(168, 85, 247, 0.4);
+}
+
+.wh-week-card-left {
+  flex: 1;
+  min-width: 0;
+}
+
+.wh-week-label {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.wh-week-period {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.wh-week-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}

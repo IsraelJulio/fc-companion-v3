@@ -44,9 +44,23 @@ router.get('/', async (_req, res) => {
              (SELECT COUNT(DISTINCT tlh.season)::int
               FROM team_league_history tlh
               WHERE tlh.league_id = l.id) AS season_count,
+             (SELECT COUNT(*)::int FROM weekly_highlights wh WHERE wh.league_id = l.id) AS highlight_count,
+             (SELECT array_agg(DISTINCT lac.season ORDER BY lac.season DESC)
+              FROM league_award_categories lac
+              WHERE lac.league_id = l.id) AS award_seasons,
+             (SELECT lac.season
+              FROM league_award_categories lac
+              WHERE lac.league_id = l.id
+              ORDER BY lac.season DESC NULLS LAST
+              LIMIT 1) AS latest_awards_season,
              latest.team_name AS latest_champion_name,
              latest.team_image AS latest_champion_image,
-             latest.season AS latest_champion_season
+             latest.season AS latest_champion_season,
+             lh.id AS lh_id,
+             lh.week_label AS lh_week_label,
+             lh.week_start AS lh_week_start,
+             lh.week_end AS lh_week_end,
+             lh.player_count AS lh_player_count
       FROM leagues l
       LEFT JOIN LATERAL (
         SELECT t.name AS team_name, t.image_path AS team_image, tlh.season
@@ -56,9 +70,30 @@ router.get('/', async (_req, res) => {
         ORDER BY tlh.season DESC NULLS LAST, tlh.created_at DESC
         LIMIT 1
       ) latest ON true
+      LEFT JOIN LATERAL (
+        SELECT wh.id, wh.week_label, wh.week_start, wh.week_end,
+               COUNT(whp.id)::int AS player_count
+        FROM weekly_highlights wh
+        LEFT JOIN weekly_highlight_players whp ON whp.highlight_id = wh.id
+        WHERE wh.league_id = l.id
+        GROUP BY wh.id
+        ORDER BY wh.created_at DESC
+        LIMIT 1
+      ) lh ON true
       ORDER BY l.created_at DESC
     `);
-    res.json(rows);
+    const data = rows.map(r => {
+      const latest_highlight = r.lh_id ? {
+        id: r.lh_id,
+        week_label: r.lh_week_label,
+        week_start: r.lh_week_start,
+        week_end: r.lh_week_end,
+        player_count: r.lh_player_count,
+      } : null;
+      const { lh_id, lh_week_label, lh_week_start, lh_week_end, lh_player_count, ...rest } = r;
+      return { ...rest, latest_highlight };
+    });
+    res.json(data);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -74,7 +109,16 @@ router.get('/:id', async (req, res) => {
               WHERE tlh.league_id = l.id) AS team_count,
              (SELECT COUNT(DISTINCT tlh.season)::int
               FROM team_league_history tlh
-              WHERE tlh.league_id = l.id) AS season_count
+              WHERE tlh.league_id = l.id) AS season_count,
+             (SELECT COUNT(*)::int FROM weekly_highlights wh WHERE wh.league_id = l.id) AS highlight_count,
+             (SELECT array_agg(DISTINCT lac.season ORDER BY lac.season DESC)
+              FROM league_award_categories lac
+              WHERE lac.league_id = l.id) AS award_seasons,
+             (SELECT lac.season
+              FROM league_award_categories lac
+              WHERE lac.league_id = l.id
+              ORDER BY lac.season DESC NULLS LAST
+              LIMIT 1) AS latest_awards_season
       FROM leagues l
       WHERE l.id = $1
     `, [req.params.id]);

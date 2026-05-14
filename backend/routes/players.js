@@ -35,6 +35,8 @@ function deleteImage(filename) {
 const BASE_JOIN = `
   SELECT p.*,
          t.name AS team_name, t.image_path AS team_image,
+         (SELECT COUNT(*)::int FROM weekly_highlight_players whp WHERE whp.player_id = p.id) AS highlight_count,
+         (SELECT COUNT(*)::int FROM league_award_entries lae WHERE lae.player_id = p.id) AS award_count,
          COALESCE(
            json_agg(
              json_build_object(

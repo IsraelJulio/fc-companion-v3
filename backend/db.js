@@ -94,6 +94,50 @@ async function initDB() {
         UNIQUE(coach_id, league_id, season)
       );
     `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS weekly_highlights (
+        id SERIAL PRIMARY KEY,
+        league_id INTEGER NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+        week_label VARCHAR(100) NOT NULL,
+        week_start DATE,
+        week_end DATE,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS weekly_highlight_players (
+        id SERIAL PRIMARY KEY,
+        highlight_id INTEGER NOT NULL REFERENCES weekly_highlights(id) ON DELETE CASCADE,
+        player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+        position_in_list INTEGER NOT NULL CHECK (position_in_list BETWEEN 1 AND 10),
+        note TEXT,
+        created_at TIMESTAMP DEFAULT NOW(),
+        UNIQUE(highlight_id, player_id),
+        UNIQUE(highlight_id, position_in_list)
+      );
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS league_award_categories (
+        id SERIAL PRIMARY KEY,
+        league_id INTEGER NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+        season VARCHAR(50) NOT NULL,
+        category VARCHAR(50) NOT NULL CHECK (category IN ('top_scorers', 'top_assists', 'top_goalkeepers')),
+        created_at TIMESTAMP DEFAULT NOW(),
+        UNIQUE(league_id, season, category)
+      );
+    `);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS league_award_entries (
+        id SERIAL PRIMARY KEY,
+        award_category_id INTEGER NOT NULL REFERENCES league_award_categories(id) ON DELETE CASCADE,
+        player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+        position_in_ranking INTEGER NOT NULL CHECK (position_in_ranking BETWEEN 1 AND 5),
+        stat_value INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT NOW(),
+        UNIQUE(award_category_id, player_id),
+        UNIQUE(award_category_id, position_in_ranking)
+      );
+    `);
 
     // Idempotent migrations for existing databases
     await client.query(`

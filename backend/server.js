@@ -11,6 +11,9 @@ const playerHistoryRouter = require('./routes/playerHistory');
 const teamLeagueHistoryRouter = require('./routes/teamLeagueHistory');
 const coachesRouter = require('./routes/coaches');
 const coachLeagueHistoryRouter = require('./routes/coachLeagueHistory');
+const weeklyHighlightsRouter = require('./routes/weeklyHighlights');
+const leagueAwardsRouter = require('./routes/leagueAwards');
+const importRouter = require('./routes/import');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -27,6 +30,9 @@ app.use('/api/players/:id/history', playerHistoryRouter);
 app.use('/api/teams/:id/leagues', teamLeagueHistoryRouter);
 app.use('/api/coaches', coachesRouter);
 app.use('/api/coaches/:id/history', coachLeagueHistoryRouter);
+app.use('/api', weeklyHighlightsRouter);
+app.use('/api', leagueAwardsRouter);
+app.use('/api/import', importRouter);
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
 initDB()
