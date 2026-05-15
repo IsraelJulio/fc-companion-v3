@@ -1,5 +1,8 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import CoachesPage from './CoachesPage.jsx';
+import DashboardPage from './DashboardPage.jsx';
+import ImportModal from './components/ImportModal.jsx';
+import SearchableSelect from './components/SearchableSelect.jsx';
 
 const API_LEAGUES = '/api/leagues';
 const API_TEAMS = '/api/teams';
@@ -208,6 +211,12 @@ const Ic = {
       <line x1="12" y1="3" x2="12" y2="15" />
     </svg>
   ),
+  Dashboard: () => (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" />
+      <rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" />
+    </svg>
+  ),
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -277,57 +286,203 @@ function SkeletonPlayerCard() {
   );
 }
 
+// ── OvrBadge ─────────────────────────────────────────────────────────────────
+
+function ovrColor(v) {
+  if (v == null) return '#888';
+  if (v >= 90) return '#00c853';
+  if (v >= 80) return '#8bc34a';
+  if (v >= 70) return '#ffc107';
+  if (v >= 60) return '#ff9800';
+  return '#f44336';
+}
+
+function OvrBadge({ value, size = 'md', label = 'OVR' }) {
+  const color = ovrColor(value);
+  const fontSize = size === 'lg' ? 28 : size === 'sm' ? 12 : 18;
+  const pad = size === 'lg' ? '10px 14px' : size === 'sm' ? '2px 7px' : '5px 10px';
+  return (
+    <div style={{
+      display: 'inline-flex', flexDirection: 'column', alignItems: 'center',
+      background: `${color}18`, border: `1.5px solid ${color}60`,
+      borderRadius: 8, padding: pad, minWidth: size === 'lg' ? 60 : size === 'sm' ? 32 : 44,
+    }}>
+      <span style={{ fontSize: 9, fontWeight: 700, color: color, letterSpacing: '0.08em', lineHeight: 1 }}>{label}</span>
+      <span style={{ fontSize, fontWeight: 900, color: color, lineHeight: 1.1 }}>{value ?? '—'}</span>
+    </div>
+  );
+}
+
+function PotArrow({ overall, potential }) {
+  if (potential == null || overall == null) return null;
+  if (potential > overall) return <span style={{ color: '#00c853', fontWeight: 700 }}>↑</span>;
+  if (potential < overall) return <span style={{ color: '#f44336', fontWeight: 700 }}>↓</span>;
+  return <span style={{ color: '#888', fontWeight: 700 }}>→</span>;
+}
+
+// ── ChipInput ─────────────────────────────────────────────────────────────────
+
+function ChipInput({ value = [], onChange, suggestions = [], placeholder }) {
+  const [input, setInput] = useState('');
+  const [showSug, setShowSug] = useState(false);
+  const inputRef = useRef(null);
+
+  const filtered = suggestions.filter(
+    s => s.toLowerCase().includes(input.toLowerCase()) && !value.includes(s)
+  );
+
+  const addChip = (chip) => {
+    const trimmed = chip.trim();
+    if (!trimmed || value.includes(trimmed)) { setInput(''); return; }
+    onChange([...value, trimmed]);
+    setInput('');
+    setShowSug(false);
+    inputRef.current?.focus();
+  };
+
+  const removeChip = (chip) => onChange(value.filter(v => v !== chip));
+
+  const handleKey = (e) => {
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault();
+      if (input.trim()) addChip(input);
+    } else if (e.key === 'Backspace' && !input && value.length) {
+      removeChip(value[value.length - 1]);
+    }
+  };
+
+  return (
+    <div
+      style={{
+        display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center',
+        background: 'var(--bg-surface)', border: '1px solid var(--border)',
+        borderRadius: 8, padding: '6px 10px', minHeight: 40, cursor: 'text', position: 'relative',
+      }}
+      onClick={() => inputRef.current?.focus()}
+    >
+      {value.map(chip => (
+        <span key={chip} style={{
+          display: 'inline-flex', alignItems: 'center', gap: 4,
+          background: 'rgba(0,200,83,0.15)', border: '1px solid rgba(0,200,83,0.35)',
+          borderRadius: 20, padding: '2px 8px', fontSize: 12, fontWeight: 600, color: 'var(--text)',
+        }}>
+          {chip}
+          <button type="button" onClick={() => removeChip(chip)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, lineHeight: 1, color: 'var(--text-secondary)', fontSize: 13 }}>×</button>
+        </span>
+      ))}
+      <input
+        ref={inputRef}
+        value={input}
+        onChange={e => { setInput(e.target.value); setShowSug(true); }}
+        onKeyDown={handleKey}
+        onFocus={() => setShowSug(true)}
+        onBlur={() => setTimeout(() => setShowSug(false), 150)}
+        placeholder={value.length ? '' : placeholder}
+        style={{ border: 'none', outline: 'none', background: 'transparent', fontSize: 13, color: 'var(--text)', minWidth: 100, flex: 1 }}
+      />
+      {showSug && input && filtered.length > 0 && (
+        <div style={{
+          position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 100,
+          background: 'var(--bg-surface)', border: '1px solid var(--border)',
+          borderRadius: 8, marginTop: 4, boxShadow: '0 4px 16px rgba(0,0,0,0.3)', overflow: 'hidden',
+        }}>
+          {filtered.slice(0, 8).map(s => (
+            <div key={s} onMouseDown={() => addChip(s)} style={{
+              padding: '8px 12px', fontSize: 13, cursor: 'pointer',
+            }}
+            onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-surface-2)')}
+            onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
+              {s}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const POSITION_SUGGESTIONS = [
+  'Goleiro', 'Lateral Direito', 'Lateral Esquerdo', 'Zagueiro',
+  'Volante', 'Meia', 'Meia Atacante', 'Ponta Direita', 'Ponta Esquerda',
+  'Centroavante', 'Atacante',
+];
+
+const SKILL_SUGGESTIONS = [
+  'Drible', 'Finalização', 'Velocidade', 'Força', 'Cabeceio', 'Passe',
+  'Visão de Jogo', 'Marcação', 'Posicionamento', 'Liderança',
+  'Chute de Longa Distância', 'Jogadas Aéreas', 'Penalti',
+];
+
+const imgSrc = (src) => /^https?:\/\//.test(src) || src?.startsWith('data:') ? src : `${UPLOADS}${src}`;
+
+const FB_PERSON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23222'/%3E%3Ccircle cx='50' cy='35' r='18' fill='%23555'/%3E%3Cellipse cx='50' cy='85' rx='30' ry='22' fill='%23555'/%3E%3C/svg%3E";
+const FB_BALL  = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23222'/%3E%3Ccircle cx='50' cy='50' r='32' fill='%23555'/%3E%3C/svg%3E";
+const FB_BADGE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23222'/%3E%3Cpath d='M50 15L80 28L80 55C80 72 65 84 50 90C35 84 20 72 20 55L20 28Z' fill='%23555'/%3E%3C/svg%3E";
+
+function useSafeImg(src, fallback) {
+  const [currentSrc, setCurrentSrc] = useState(src || fallback);
+  const guardRef = useRef(false);
+  const handleError = useCallback(() => {
+    if (guardRef.current) return;
+    guardRef.current = true;
+    setCurrentSrc(fallback);
+  }, [fallback]);
+  const resolved = currentSrc ? imgSrc(currentSrc) : fallback;
+  return { resolved, handleError };
+}
+
 function CardImage({ src, alt, className }) {
-  const [err, setErr] = useState(false);
-  if (!src || err) return <div className="card-img-placeholder">⚽</div>;
-  return <img src={`${UPLOADS}${src}`} alt={alt} className={className} onError={() => setErr(true)} />;
+  const { resolved, handleError } = useSafeImg(src, FB_BALL);
+  if (!src) return <div className="card-img-placeholder">⚽</div>;
+  return <img src={resolved} alt={alt} className={className} onError={handleError} />;
 }
 
 function TeamCrest({ src, alt }) {
-  const [err, setErr] = useState(false);
-  if (!src || err) return <div className="crest-placeholder">🛡️</div>;
-  return <img src={`${UPLOADS}${src}`} alt={alt} className="crest-img" onError={() => setErr(true)} />;
+  const { resolved, handleError } = useSafeImg(src, FB_BADGE);
+  if (!src) return <div className="crest-placeholder">🛡️</div>;
+  return <img src={resolved} alt={alt} className="crest-img" onError={handleError} />;
 }
 
 function ListThumb({ src, alt }) {
-  const [err, setErr] = useState(false);
-  if (!src || err) return <div className="list-thumb-placeholder">⚽</div>;
-  return <img src={`${UPLOADS}${src}`} alt={alt} className="list-thumb" onError={() => setErr(true)} />;
+  const { resolved, handleError } = useSafeImg(src, FB_BALL);
+  if (!src) return <div className="list-thumb-placeholder">⚽</div>;
+  return <img src={resolved} alt={alt} className="list-thumb" onError={handleError} />;
 }
 
 function TeamListThumb({ src, alt }) {
-  const [err, setErr] = useState(false);
-  if (!src || err) return <div className="list-thumb-placeholder" style={{ borderRadius: 8 }}>🛡️</div>;
+  const { resolved, handleError } = useSafeImg(src, FB_BADGE);
+  if (!src) return <div className="list-thumb-placeholder" style={{ borderRadius: 8 }}>🛡️</div>;
   return (
     <img
-      src={`${UPLOADS}${src}`}
+      src={resolved}
       alt={alt}
       className="list-thumb"
       style={{ borderRadius: 8, objectFit: 'contain', background: 'var(--bg-surface-2)' }}
-      onError={() => setErr(true)}
+      onError={handleError}
     />
   );
 }
 
 function PlayerPhoto({ src, alt }) {
-  const [err, setErr] = useState(false);
-  if (!src || err) return <div className="player-card-photo-placeholder">👤</div>;
-  return <img src={`${UPLOADS}${src}`} alt={alt} className="player-card-photo" onError={() => setErr(true)} />;
+  const { resolved, handleError } = useSafeImg(src, FB_PERSON);
+  if (!src) return <div className="player-card-photo-placeholder">👤</div>;
+  return <img src={resolved} alt={alt} className="player-card-photo" onError={handleError} />;
 }
 
 function PlayerListThumb({ src, alt }) {
-  const [err, setErr] = useState(false);
-  if (!src || err) return <div className="player-list-placeholder">👤</div>;
-  return <img src={`${UPLOADS}${src}`} alt={alt} className="player-list-thumb" onError={() => setErr(true)} />;
+  const { resolved, handleError } = useSafeImg(src, FB_PERSON);
+  if (!src) return <div className="player-list-placeholder">👤</div>;
+  return <img src={resolved} alt={alt} className="player-list-thumb" onError={handleError} />;
 }
 
 function HighlightPhoto({ src, alt }) {
-  const [err, setErr] = useState(false);
-  if (!src || err) return <div className="highlight-photo-placeholder">👤</div>;
-  return <img src={`${UPLOADS}${src}`} alt={alt} className="highlight-photo" onError={() => setErr(true)} />;
+  const { resolved, handleError } = useSafeImg(src, FB_PERSON);
+  if (!src) return <div className="highlight-photo-placeholder">👤</div>;
+  return <img src={resolved} alt={alt} className="highlight-photo" onError={handleError} />;
 }
 
 function TeamBadge({ name, image }) {
+  const { resolved, handleError } = useSafeImg(image || null, FB_BADGE);
   if (!name) {
     return (
       <span className="league-badge no-league">
@@ -338,7 +493,7 @@ function TeamBadge({ name, image }) {
   return (
     <span className="league-badge" title={name}>
       {image
-        ? <img src={`${UPLOADS}${image}`} alt="" width={14} height={14} className="badge-logo" onError={e => (e.target.style.display = 'none')} />
+        ? <img src={resolved} alt="" width={14} height={14} className="badge-logo" onError={handleError} />
         : <span className="badge-logo-placeholder" />}
       <span className="badge-text">{name}</span>
     </span>
@@ -362,7 +517,7 @@ function LatestChampionBadge({ name, image, season }) {
     }}>
       🏆
       {image
-        ? <img src={`${UPLOADS}${image}`} alt="" width={13} height={13} style={{ borderRadius: 2, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
+        ? <img src={imgSrc(image)} alt="" width={13} height={13} style={{ borderRadius: 2, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
         : null}
       {name}{season ? ` (${season})` : ''}
     </span>
@@ -512,7 +667,7 @@ function LeagueModal({ league, onClose, onSave }) {
     season: league?.season ?? '',
     image: null,
   });
-  const [preview, setPreview] = useState(league?.image_path ? `${UPLOADS}${league.image_path}` : null);
+  const [preview, setPreview] = useState(league?.image_path ? imgSrc(league.image_path) : null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -642,7 +797,7 @@ function LeagueSelectDropdown({ leagues, value, onChange, placeholder = 'Nenhuma
         {selected ? (
           <>
             {selected.image_path
-              ? <img src={`${UPLOADS}${selected.image_path}`} width={16} height={16} className="ls-logo" alt="" onError={e => (e.target.style.display = 'none')} />
+              ? <img src={imgSrc(selected.image_path)} width={16} height={16} className="ls-logo" alt="" onError={e => (e.target.style.display = 'none')} />
               : <span className="league-no-logo" />}
             <span style={{ flex: 1, textAlign: 'left' }}>{selected.name}</span>
           </>
@@ -671,7 +826,7 @@ function LeagueSelectDropdown({ leagues, value, onChange, placeholder = 'Nenhuma
               onClick={() => { onChange(l.id); setOpen(false); }}
             >
               {l.image_path
-                ? <img src={`${UPLOADS}${l.image_path}`} width={16} height={16} className="ls-logo" alt="" onError={e => (e.target.style.display = 'none')} />
+                ? <img src={imgSrc(l.image_path)} width={16} height={16} className="ls-logo" alt="" onError={e => (e.target.style.display = 'none')} />
                 : <span className="league-no-logo" />}
               <span>{l.name}</span>
             </div>
@@ -684,7 +839,9 @@ function LeagueSelectDropdown({ leagues, value, onChange, placeholder = 'Nenhuma
 
 function TeamSelectDropdown({ teams, value, onChange, placeholder = 'Sem time' }) {
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
   const ref = useRef(null);
+  const searchRef = useRef(null);
 
   useEffect(() => {
     const handler = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
@@ -692,7 +849,14 @@ function TeamSelectDropdown({ teams, value, onChange, placeholder = 'Sem time' }
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
+  useEffect(() => {
+    if (open) { setSearch(''); setTimeout(() => searchRef.current?.focus(), 50); }
+  }, [open]);
+
   const selected = value != null ? teams.find(t => t.id === value) : null;
+  const filtered = search.trim()
+    ? teams.filter(t => t.name.toLowerCase().includes(search.toLowerCase()))
+    : teams;
 
   return (
     <div className="league-select" ref={ref}>
@@ -706,7 +870,7 @@ function TeamSelectDropdown({ teams, value, onChange, placeholder = 'Sem time' }
         {selected ? (
           <>
             {selected.image_path
-              ? <img src={`${UPLOADS}${selected.image_path}`} width={16} height={16} className="ls-logo" alt="" onError={e => (e.target.style.display = 'none')} style={{ borderRadius: 3, objectFit: 'contain' }} />
+              ? <img src={imgSrc(selected.image_path)} width={16} height={16} className="ls-logo" alt="" onError={e => (e.target.style.display = 'none')} style={{ borderRadius: 3, objectFit: 'contain' }} />
               : <span className="league-no-logo" />}
             <span style={{ flex: 1, textAlign: 'left' }}>{selected.name}</span>
           </>
@@ -717,6 +881,22 @@ function TeamSelectDropdown({ teams, value, onChange, placeholder = 'Sem time' }
       </button>
       {open && (
         <div className="league-select-dropdown" role="listbox">
+          <div style={{ padding: '6px 8px', borderBottom: '1px solid var(--border)' }}>
+            <input
+              ref={searchRef}
+              type="text"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Buscar time…"
+              style={{
+                width: '100%', boxSizing: 'border-box',
+                background: 'var(--bg-surface-3)', border: '1px solid var(--border)',
+                borderRadius: 6, padding: '5px 8px', fontSize: 12,
+                color: 'var(--text-primary)', outline: 'none',
+              }}
+              onClick={e => e.stopPropagation()}
+            />
+          </div>
           <div
             className={`league-select-option${value == null ? ' selected' : ''}`}
             role="option"
@@ -726,7 +906,12 @@ function TeamSelectDropdown({ teams, value, onChange, placeholder = 'Sem time' }
             <span className="league-no-logo" />
             <span>{placeholder}</span>
           </div>
-          {teams.map(t => (
+          {filtered.length === 0 && (
+            <div style={{ padding: '8px 12px', fontSize: 12, color: 'var(--text-secondary)' }}>
+              Nenhum time encontrado
+            </div>
+          )}
+          {filtered.map(t => (
             <div
               key={t.id}
               className={`league-select-option${value === t.id ? ' selected' : ''}`}
@@ -735,7 +920,7 @@ function TeamSelectDropdown({ teams, value, onChange, placeholder = 'Sem time' }
               onClick={() => { onChange(t.id); setOpen(false); }}
             >
               {t.image_path
-                ? <img src={`${UPLOADS}${t.image_path}`} width={16} height={16} className="ls-logo" alt="" onError={e => (e.target.style.display = 'none')} style={{ borderRadius: 3, objectFit: 'contain' }} />
+                ? <img src={imgSrc(t.image_path)} width={16} height={16} className="ls-logo" alt="" onError={e => (e.target.style.display = 'none')} style={{ borderRadius: 3, objectFit: 'contain' }} />
                 : <span className="league-no-logo" />}
               <span>{t.name}</span>
             </div>
@@ -887,7 +1072,7 @@ function TeamLeagueHistoryForm({ teamId, leagues, usedKeys, entry, onSave, onCan
       {entry ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', background: 'var(--bg-surface-3)', borderRadius: 8, fontSize: 13, marginBottom: 10 }}>
           {entry.league_image
-            ? <img src={`${UPLOADS}${entry.league_image}`} alt="" width={16} height={16} style={{ borderRadius: 2, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
+            ? <img src={imgSrc(entry.league_image)} alt="" width={16} height={16} style={{ borderRadius: 2, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
             : null}
           <span>{entry.league_name}</span>
         </div>
@@ -972,7 +1157,7 @@ function TeamLeagueHistoryTab({ team, leagues, onChanged }) {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   {h.league_image
-                    ? <img src={`${UPLOADS}${h.league_image}`} alt="" width={20} height={20} style={{ borderRadius: 3, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
+                    ? <img src={imgSrc(h.league_image)} alt="" width={20} height={20} style={{ borderRadius: 3, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
                     : <span style={{ width: 20, height: 20, background: 'var(--bg-surface-3)', borderRadius: 3, display: 'inline-block' }} />}
                   <span style={{ fontWeight: 600, fontSize: 13 }}>{h.league_name}</span>
                   {h.season && <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{h.season}</span>}
@@ -1029,7 +1214,7 @@ function TeamModal({ team, leagues, onClose, onSave, onHistoryChange }) {
     founded_year: team?.founded_year ?? '',
     image: null,
   });
-  const [preview, setPreview] = useState(team?.image_path ? `${UPLOADS}${team.image_path}` : null);
+  const [preview, setPreview] = useState(team?.image_path ? imgSrc(team.image_path) : null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -1140,6 +1325,10 @@ function PlayerCard({ player, index, exiting, onEdit, onDelete, onProfile }) {
   const history = player.history || [];
   const isChampion = history.some(h => h.champion);
   const leagueCount = history.length;
+  const positions = player.positions_array || (player.positions ? player.positions.split(',').map(s => s.trim()).filter(Boolean) : []);
+  const hasOvr = player.overall != null;
+  const hasPot = player.potential != null;
+  const color = ovrColor(player.overall);
 
   return (
     <article
@@ -1167,7 +1356,28 @@ function PlayerCard({ player, index, exiting, onEdit, onDelete, onProfile }) {
         {(player.award_count || 0) === 0 && (player.highlight_count || 0) > 0 && (
           <div style={{ position: 'absolute', top: 8, right: isChampion ? 36 : 8, background: 'linear-gradient(135deg,#7c3aed,#a855f7)', color: '#fff', borderRadius: '50%', width: 22, height: 22, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.5))' }} title={`${player.highlight_count}× destaque semanal`}>⭐</div>
         )}
+        {hasOvr && (
+          <div style={{ position: 'absolute', top: 8, left: isChampion ? 36 : 8, display: 'flex', flexDirection: 'column', alignItems: 'center', background: `${color}cc`, border: `1.5px solid ${color}`, borderRadius: 7, padding: '2px 6px', minWidth: 34, backdropFilter: 'blur(6px)' }}>
+            <span style={{ fontSize: 8, fontWeight: 700, color: '#fff', letterSpacing: '0.06em' }}>OVR</span>
+            <span style={{ fontSize: 17, fontWeight: 900, color: '#fff', lineHeight: 1.1 }}>{player.overall}</span>
+            {hasPot && (
+              <span style={{ fontSize: 9, fontWeight: 700, color: '#fff', display: 'flex', alignItems: 'center', gap: 1 }}>
+                <PotArrow overall={player.overall} potential={player.potential} /> {player.potential}
+              </span>
+            )}
+          </div>
+        )}
         <div className="player-photo-name">{player.name}</div>
+        {positions.length > 0 && (
+          <div style={{ position: 'absolute', bottom: 38, left: 0, right: 0, display: 'flex', gap: 4, justifyContent: 'center', flexWrap: 'wrap', padding: '0 8px' }}>
+            {positions.slice(0, 2).map(pos => (
+              <span key={pos} style={{ fontSize: 10, fontWeight: 600, background: 'rgba(255,255,255,0.15)', backdropFilter: 'blur(6px)', border: '1px solid rgba(255,255,255,0.25)', borderRadius: 10, padding: '1px 7px', color: '#fff' }}>{pos}</span>
+            ))}
+            {positions.length > 2 && (
+              <span style={{ fontSize: 10, fontWeight: 600, background: 'rgba(255,255,255,0.12)', backdropFilter: 'blur(6px)', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 10, padding: '1px 6px', color: '#fff' }}>+{positions.length - 2}</span>
+            )}
+          </div>
+        )}
         <div className="player-stats-row">
           <span className="player-stat-badge">⚽ {player.goals}</span>
           <span className="player-stat-badge">🅰️ {player.assists}</span>
@@ -1186,6 +1396,8 @@ function PlayerCard({ player, index, exiting, onEdit, onDelete, onProfile }) {
 function PlayerRow({ player, index, exiting, onEdit, onDelete, onProfile }) {
   const history = player.history || [];
   const isChampion = history.some(h => h.champion);
+  const positions = player.positions_array || (player.positions ? player.positions.split(',').map(s => s.trim()).filter(Boolean) : []);
+  const ovrClr = ovrColor(player.overall);
   return (
     <tr style={{ '--delay': `${index * 40}ms`, opacity: exiting ? 0 : 1, transition: 'opacity 0.3s ease', cursor: 'pointer' }}
         onClick={() => onProfile(player)}>
@@ -1197,6 +1409,30 @@ function PlayerRow({ player, index, exiting, onEdit, onDelete, onProfile }) {
         {isChampion && <span style={{ marginLeft: 6 }} title="Campeão">🏆</span>}
         {(player.award_count || 0) > 0 && <span style={{ marginLeft: 5, fontSize: 12 }} title={`${player.award_count} prêmio(s) individual(is)`}>🏅</span>}
       </td>
+      <td>
+        {positions.length > 0 ? (
+          <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
+            {positions.slice(0, 2).map(pos => (
+              <span key={pos} style={{ fontSize: 10, fontWeight: 600, background: 'rgba(0,200,83,0.12)', border: '1px solid rgba(0,200,83,0.3)', borderRadius: 10, padding: '1px 6px', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{pos}</span>
+            ))}
+            {positions.length > 2 && <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>+{positions.length - 2}</span>}
+          </div>
+        ) : <span className="list-muted">—</span>}
+      </td>
+      <td>
+        {player.overall != null
+          ? <span style={{ fontWeight: 800, color: ovrClr, fontSize: 14 }}>{player.overall}</span>
+          : <span className="list-muted">—</span>}
+      </td>
+      <td>
+        {player.potential != null
+          ? <span style={{ fontSize: 13, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 2 }}>
+              <PotArrow overall={player.overall} potential={player.potential} />{player.potential}
+            </span>
+          : <span className="list-muted">—</span>}
+      </td>
+      <td><span className="list-muted">{player.nationality || '—'}</span></td>
+      <td><span className="list-muted">{player.age != null ? `${player.age}` : '—'}</span></td>
       <td><span className="list-muted">{player.goals}</span></td>
       <td><span className="list-muted">{player.assists}</span></td>
       <td><span className="list-muted">{history.length || '—'}</span></td>
@@ -1276,7 +1512,7 @@ function PlayerHistoryForm({ playerId, leagues, teams, usedIds, entry, onSave, o
         {entry ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', background: 'var(--bg-surface-3)', borderRadius: 8, fontSize: 13 }}>
             {entry.league_image
-              ? <img src={`${UPLOADS}${entry.league_image}`} alt="" width={16} height={16} style={{ borderRadius: 2, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
+              ? <img src={imgSrc(entry.league_image)} alt="" width={16} height={16} style={{ borderRadius: 2, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
               : null}
             <span>{entry.league_name}</span>
           </div>
@@ -1412,7 +1648,7 @@ function PlayerHistoryTab({ player, leagues, teams, onChanged }) {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   {h.league_image
-                    ? <img src={`${UPLOADS}${h.league_image}`} alt="" width={20} height={20} style={{ borderRadius: 3, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
+                    ? <img src={imgSrc(h.league_image)} alt="" width={20} height={20} style={{ borderRadius: 3, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />
                     : <span style={{ width: 20, height: 20, background: 'var(--bg-surface-3)', borderRadius: 3, display: 'inline-block' }} />}
                   <span style={{ fontWeight: 600, fontSize: 13 }}>{h.league_name}</span>
                   {h.season && <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{h.season}</span>}
@@ -1460,17 +1696,68 @@ function PlayerHistoryTab({ player, leagues, teams, onChanged }) {
   );
 }
 
+function calcAge(birthDate) {
+  if (!birthDate) return null;
+  const today = new Date();
+  const dob = new Date(birthDate);
+  let age = today.getFullYear() - dob.getFullYear();
+  const m = today.getMonth() - dob.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) age--;
+  return age;
+}
+
+function OvrSlider({ label, value, onChange }) {
+  const color = ovrColor(value);
+  return (
+    <div className="form-group">
+      <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span>{label}</span>
+        <span style={{ fontWeight: 900, color, fontSize: 20, minWidth: 36, textAlign: 'right' }}>{value ?? '—'}</span>
+      </label>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <input
+          type="range" min="0" max="99" value={value ?? 70}
+          onChange={e => onChange(parseInt(e.target.value))}
+          style={{ flex: 1, accentColor: color, height: 6 }}
+        />
+        <input
+          type="number" min="0" max="99" value={value ?? ''}
+          onChange={e => { const v = parseInt(e.target.value); onChange(isNaN(v) ? null : Math.min(99, Math.max(0, v))); }}
+          style={{ width: 52, background: 'var(--bg-surface)', border: `1.5px solid ${color}`, borderRadius: 7, color: color, fontWeight: 800, textAlign: 'center', padding: '4px 0', fontSize: 14 }}
+          placeholder="0"
+        />
+      </div>
+    </div>
+  );
+}
+
 function PlayerModal({ player, teams, leagues, onClose, onSave, onHistoryChange }) {
   const [activeTab, setActiveTab] = useState('dados');
+
+  const initPositions = () => {
+    if (!player?.positions) return [];
+    return player.positions.split(',').map(s => s.trim()).filter(Boolean);
+  };
+  const initSkills = () => {
+    if (!player?.skills) return [];
+    return player.skills.split(',').map(s => s.trim()).filter(Boolean);
+  };
+
   const [form, setForm] = useState({
     name: player?.name ?? '',
     team_id: player?.team_id ?? null,
     image: null,
+    nationality: player?.nationality ?? '',
+    birth_date: player?.birth_date ? player.birth_date.split('T')[0] : '',
+    overall: player?.overall ?? null,
+    potential: player?.potential ?? null,
   });
+  const [positions, setPositions] = useState(initPositions);
+  const [skills, setSkills] = useState(initSkills);
   const [displayTotals, setDisplayTotals] = useState({ goals: player?.goals ?? 0, assists: player?.assists ?? 0 });
   const displayGoals = useCountUp(displayTotals.goals);
   const displayAssists = useCountUp(displayTotals.assists);
-  const [preview, setPreview] = useState(player?.image_path ? `${UPLOADS}${player.image_path}` : null);
+  const [preview, setPreview] = useState(player?.image_path ? imgSrc(player.image_path) : null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -1491,6 +1778,12 @@ function PlayerModal({ player, teams, leagues, onClose, onSave, onHistoryChange 
     const fd = new FormData();
     fd.append('name', form.name.trim());
     fd.append('team_id', form.team_id ?? '');
+    fd.append('nationality', form.nationality ?? '');
+    fd.append('birth_date', form.birth_date ?? '');
+    fd.append('overall', form.overall != null ? String(form.overall) : '');
+    fd.append('potential', form.potential != null ? String(form.potential) : '');
+    fd.append('positions', positions.join(', '));
+    fd.append('skills', skills.join(', '));
     if (form.image) fd.append('image', form.image);
     try {
       await onSave(fd, player?.id);
@@ -1507,6 +1800,12 @@ function PlayerModal({ player, teams, leagues, onClose, onSave, onHistoryChange 
     color: activeTab === tab ? 'var(--accent)' : 'var(--text-secondary)',
     background: 'transparent',
   });
+
+  const sectionLabel = (text) => (
+    <div style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-secondary)', marginBottom: 10, marginTop: 18, paddingBottom: 5, borderBottom: '1px solid var(--border)' }}>{text}</div>
+  );
+
+  const liveAge = calcAge(form.birth_date);
 
   return (
     <div className="modal-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
@@ -1531,6 +1830,7 @@ function PlayerModal({ player, teams, leagues, onClose, onSave, onHistoryChange 
 
         {activeTab === 'dados' && (
           <form className="modal-body" onSubmit={handleSubmit} style={{ overflowY: 'auto' }}>
+            {sectionLabel('Identificação')}
             <div className="img-upload img-upload--player">
               <input type="file" accept="image/*" onChange={handleFile} aria-label="Foto do jogador" />
               {preview ? (
@@ -1550,12 +1850,48 @@ function PlayerModal({ player, teams, leagues, onClose, onSave, onHistoryChange 
               <label className="form-label" htmlFor="pl-name">Nome do Jogador *</label>
               <input id="pl-name" className="form-input" value={form.name} onChange={set('name')} placeholder="Ex: Ronaldo" autoFocus />
             </div>
+            <div className="form-row">
+              <div className="form-group">
+                <label className="form-label" htmlFor="pl-nationality">Nacionalidade</label>
+                <input id="pl-nationality" className="form-input" value={form.nationality} onChange={set('nationality')} placeholder="Ex: Brasileiro" />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="pl-birth-date" style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Data de Nascimento</span>
+                  {liveAge != null && <span style={{ color: 'var(--text-secondary)', fontWeight: 400 }}>({liveAge} anos)</span>}
+                </label>
+                <input id="pl-birth-date" className="form-input" type="date" value={form.birth_date} onChange={set('birth_date')} />
+              </div>
+            </div>
+
+            {sectionLabel('Posições e Habilidades')}
+            <div className="form-group">
+              <label className="form-label">Posições</label>
+              <ChipInput value={positions} onChange={setPositions} suggestions={POSITION_SUGGESTIONS} placeholder="Digite e pressione Enter ou vírgula…" />
+              <span style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 4, display: 'block' }}>Pressione Enter ou vírgula para adicionar</span>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Habilidades</label>
+              <ChipInput value={skills} onChange={setSkills} suggestions={SKILL_SUGGESTIONS} placeholder="Digite e pressione Enter ou vírgula…" />
+            </div>
+
+            {sectionLabel('Atributos')}
+            <OvrSlider label="Overall" value={form.overall} onChange={v => setForm(f => ({ ...f, overall: v }))} />
+            <OvrSlider label="Potencial" value={form.potential} onChange={v => setForm(f => ({ ...f, potential: v }))} />
+            {form.overall != null && form.potential != null && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginBottom: 10, color: 'var(--text-secondary)' }}>
+                <PotArrow overall={form.overall} potential={form.potential} />
+                {form.potential > form.overall ? 'Alto potencial de crescimento' : form.potential < form.overall ? 'Em declínio' : 'No pico'}
+              </div>
+            )}
+
+            {sectionLabel('Time')}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--bg-surface-2)', borderRadius: 8, padding: '9px 12px', marginBottom: 12, fontSize: 12, color: 'var(--text-secondary)' }}>
               <span style={{ fontSize: 16 }}>⚽</span>
               Gols e assistências são calculados automaticamente a partir do histórico de ligas.
             </div>
             <div className="form-group">
-              <label className="form-label">Time</label>
+              <label className="form-label">Time Atual</label>
               <TeamSelectDropdown
                 teams={teams}
                 value={form.team_id}
@@ -1590,11 +1926,23 @@ function PlayerModal({ player, teams, leagues, onClose, onSave, onHistoryChange 
   );
 }
 
-function HighlightCard({ medal, label, player, stat }) {
+function HighlightCard({ medal, label, player, stat, ovr }) {
+  const color = ovrColor(ovr);
   return (
-    <div className="highlight-card">
+    <div className="highlight-card" style={{ position: 'relative' }}>
       <div className="highlight-medal">{medal}</div>
       <HighlightPhoto src={player.image_path} alt={player.name} />
+      {ovr != null && (
+        <div style={{
+          position: 'absolute', top: 8, right: 8,
+          background: `${color}cc`, border: `1.5px solid ${color}`,
+          borderRadius: 6, padding: '2px 6px', backdropFilter: 'blur(4px)',
+          display: 'flex', flexDirection: 'column', alignItems: 'center',
+        }}>
+          <span style={{ fontSize: 7, fontWeight: 700, color: '#fff', letterSpacing: '0.06em' }}>OVR</span>
+          <span style={{ fontSize: 13, fontWeight: 900, color: '#fff', lineHeight: 1 }}>{ovr}</span>
+        </div>
+      )}
       <div className="highlight-info">
         <div className="highlight-label">{label}</div>
         <div className="highlight-name">{player.name}</div>
@@ -1619,6 +1967,11 @@ function PlayersHighlights({ players }) {
     .filter(p => p.titleCount > 0);
   const topChampion = withTitles.length ? withTitles.sort((a, b) => b.titleCount - a.titleCount)[0] : null;
 
+  const playersWithOvr = players.filter(p => p.overall != null);
+  const topOvr = playersWithOvr.length ? [...playersWithOvr].sort((a, b) => b.overall - a.overall)[0] : null;
+  const playersWithPot = players.filter(p => p.potential != null);
+  const topPot = playersWithPot.length ? [...playersWithPot].sort((a, b) => b.potential - a.potential)[0] : null;
+
   const topScorerGoals = topScorer.goals;
   const topAssistCount = topAssist.assists;
   const topCompleteCount = topComplete.goals + topComplete.assists;
@@ -1630,18 +1983,21 @@ function PlayersHighlights({ players }) {
         label="Artilheiro"
         player={topScorer}
         stat={`${topScorerGoals} gol${topScorerGoals !== 1 ? 's' : ''}`}
+        ovr={topScorer.overall}
       />
       <HighlightCard
         medal="🎯"
         label="Garçom"
         player={topAssist}
         stat={`${topAssistCount} assistência${topAssistCount !== 1 ? 's' : ''}`}
+        ovr={topAssist.overall}
       />
       <HighlightCard
         medal="⭐"
         label="Mais Completo"
         player={topComplete}
         stat={`${topCompleteCount} contribuições`}
+        ovr={topComplete.overall}
       />
       {topChampion && (
         <HighlightCard
@@ -1649,6 +2005,25 @@ function PlayersHighlights({ players }) {
           label="Mais Campeão"
           player={topChampion}
           stat={`${topChampion.titleCount} título${topChampion.titleCount !== 1 ? 's' : ''}`}
+          ovr={topChampion.overall}
+        />
+      )}
+      {topOvr && (
+        <HighlightCard
+          medal="⭐"
+          label="Maior Overall"
+          player={topOvr}
+          stat={`OVR ${topOvr.overall}`}
+          ovr={topOvr.overall}
+        />
+      )}
+      {topPot && (
+        <HighlightCard
+          medal="🚀"
+          label="Maior Potencial"
+          player={topPot}
+          stat={`POT ${topPot.potential}`}
+          ovr={topPot.overall}
         />
       )}
     </div>
@@ -1658,9 +2033,9 @@ function PlayersHighlights({ players }) {
 // ── Player Profile ────────────────────────────────────────────────────────────
 
 function BigPlayerPhoto({ src, alt }) {
-  const [err, setErr] = useState(false);
-  if (!src || err) return <div style={{ width: 120, height: 120, borderRadius: '50%', background: 'var(--bg-surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 48 }}>👤</div>;
-  return <img src={`${UPLOADS}${src}`} alt={alt} style={{ width: 120, height: 120, borderRadius: '50%', objectFit: 'cover', border: '3px solid var(--border)' }} onError={() => setErr(true)} />;
+  const { resolved, handleError } = useSafeImg(src, FB_PERSON);
+  if (!src) return <div style={{ width: 120, height: 120, borderRadius: '50%', background: 'var(--bg-surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 48 }}>👤</div>;
+  return <img src={resolved} alt={alt} style={{ width: 120, height: 120, borderRadius: '50%', objectFit: 'cover', border: '3px solid var(--border)' }} onError={handleError} />;
 }
 
 function PlayerProfile({ player, onBack }) {
@@ -1691,6 +2066,12 @@ function PlayerProfile({ player, onBack }) {
     return `${p}º`;
   };
 
+  const positions = player.positions_array || (player.positions ? player.positions.split(',').map(s => s.trim()).filter(Boolean) : []);
+  const skills = player.skills_array || (player.skills ? player.skills.split(',').map(s => s.trim()).filter(Boolean) : []);
+  const age = player.age ?? calcAge(player.birth_date);
+  const ovrClr = ovrColor(player.overall);
+  const potClr = ovrColor(player.potential);
+
   const stats = [
     { label: 'Gols', value: totalGoals, icon: '⚽' },
     { label: 'Assist.', value: totalAssists, icon: '🅰️' },
@@ -1701,40 +2082,120 @@ function PlayerProfile({ player, onBack }) {
   if (playerAwards?.length) stats.push({ label: 'Prêmios', value: playerAwards.length, icon: '🏅' });
 
   return (
-    <div style={{ maxWidth: 680, margin: '0 auto', padding: '0 0 40px' }}>
+    <div style={{ maxWidth: 720, margin: '0 auto', padding: '0 0 40px' }}>
       <button className="btn-secondary" style={{ marginBottom: 24, fontSize: 13 }} onClick={onBack}>
         ← Voltar
       </button>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 24, background: 'var(--bg-surface)', borderRadius: 16, padding: 24, marginBottom: 24, border: '1px solid var(--border)' }}>
-        <BigPlayerPhoto src={player.image_path} alt={player.name} />
-        <div style={{ flex: 1 }}>
-          <h1 style={{ fontSize: 24, fontWeight: 800, marginBottom: 8 }}>{player.name}</h1>
-          <div style={{ marginBottom: 12 }}>
-            <TeamBadge name={player.team_name} image={player.team_image} />
-          </div>
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            {stats.map(s => (
-              <div key={s.label} style={{ textAlign: 'center', background: 'var(--bg-surface-2)', borderRadius: 10, padding: '8px 14px', minWidth: 56 }}>
-                <div style={{ fontSize: 18 }}>{s.icon}</div>
-                <div style={{ fontSize: 20, fontWeight: 700 }}>{s.value}</div>
-                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{s.label}</div>
+      {/* ── Header do perfil ── */}
+      <div style={{ background: 'var(--bg-surface)', borderRadius: 16, padding: 24, marginBottom: 20, border: '1px solid var(--border)' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 24, flexWrap: 'wrap' }}>
+          <BigPlayerPhoto src={player.image_path} alt={player.name} />
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <h1 style={{ fontSize: 24, fontWeight: 800, marginBottom: 6 }}>{player.name}</h1>
+
+            {/* meta: nationality, age, birth_date */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: 13, color: 'var(--text-secondary)', marginBottom: 10 }}>
+              {player.nationality && <span>{player.nationality}</span>}
+              {age != null && <span>• {age} anos</span>}
+              {player.birth_date && (
+                <span>• {new Date(player.birth_date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</span>
+              )}
+            </div>
+
+            {/* position chips */}
+            {positions.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 12 }}>
+                {positions.map(pos => (
+                  <span key={pos} style={{ fontSize: 11, fontWeight: 600, background: 'rgba(0,200,83,0.14)', border: '1px solid rgba(0,200,83,0.35)', borderRadius: 20, padding: '2px 9px', color: 'var(--text)' }}>{pos}</span>
+                ))}
               </div>
-            ))}
-          </div>
-          {history.some(h => h.goals > 0 || h.assists > 0) && (
-            <div style={{ marginTop: 14, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
-              <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 6, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Detalhamento por liga</div>
-              {history.filter(h => h.goals > 0 || h.assists > 0).map(h => (
-                <div key={h.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, padding: '4px 0', borderBottom: '1px solid var(--border)' }}>
-                  <span style={{ color: 'var(--text)' }}>{h.league_name}{h.season ? ` · ${h.season}` : ''}</span>
-                  <span style={{ color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>{h.goals} ⚽ &nbsp;{h.assists} 🅰️</span>
+            )}
+
+            <div style={{ marginBottom: 14 }}>
+              <TeamBadge name={player.team_name} image={player.team_image} />
+            </div>
+
+            {/* OVR / POT / stats row */}
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+              {player.overall != null && (
+                <div style={{ background: `${ovrClr}18`, border: `1.5px solid ${ovrClr}60`, borderRadius: 10, padding: '6px 14px', textAlign: 'center', minWidth: 54 }}>
+                  <div style={{ fontSize: 9, fontWeight: 700, color: ovrClr, letterSpacing: '0.1em' }}>OVR</div>
+                  <div style={{ fontSize: 28, fontWeight: 900, color: ovrClr, lineHeight: 1.1 }}>{player.overall}</div>
+                </div>
+              )}
+              {player.potential != null && (
+                <div style={{ background: `${potClr}18`, border: `1.5px solid ${potClr}60`, borderRadius: 10, padding: '6px 14px', textAlign: 'center', minWidth: 54 }}>
+                  <div style={{ fontSize: 9, fontWeight: 700, color: potClr, letterSpacing: '0.1em', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+                    POT <PotArrow overall={player.overall} potential={player.potential} />
+                  </div>
+                  <div style={{ fontSize: 28, fontWeight: 900, color: potClr, lineHeight: 1.1 }}>{player.potential}</div>
+                </div>
+              )}
+              {stats.map(s => (
+                <div key={s.label} style={{ textAlign: 'center', background: 'var(--bg-surface-2)', borderRadius: 10, padding: '8px 12px', minWidth: 50 }}>
+                  <div style={{ fontSize: 16 }}>{s.icon}</div>
+                  <div style={{ fontSize: 18, fontWeight: 700 }}>{s.value}</div>
+                  <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>{s.label}</div>
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+
+        {history.some(h => h.goals > 0 || h.assists > 0) && (
+          <div style={{ marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 6, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Detalhamento por liga</div>
+            {history.filter(h => h.goals > 0 || h.assists > 0).map(h => (
+              <div key={h.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, padding: '4px 0', borderBottom: '1px solid var(--border)' }}>
+                <span style={{ color: 'var(--text)' }}>{h.league_name}{h.season ? ` · ${h.season}` : ''}</span>
+                <span style={{ color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>{h.goals} ⚽ &nbsp;{h.assists} 🅰️</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ── Seção de Atributos ── */}
+      {(player.overall != null || player.potential != null || skills.length > 0) && (
+        <div style={{ background: 'var(--bg-surface)', borderRadius: 16, padding: 20, marginBottom: 20, border: '1px solid var(--border)' }}>
+          <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--text-secondary)', marginBottom: 14 }}>Atributos</div>
+          {player.overall != null && (
+            <div style={{ marginBottom: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, marginBottom: 5 }}>
+                <span style={{ color: ovrClr }}>OVR</span>
+                <span style={{ color: ovrClr }}>{player.overall}/99</span>
+              </div>
+              <div style={{ height: 8, background: 'var(--bg-surface-2)', borderRadius: 4, overflow: 'hidden' }}>
+                <div style={{ height: '100%', width: `${(player.overall / 99) * 100}%`, background: ovrClr, borderRadius: 4, transition: 'width 0.6s ease' }} />
+              </div>
+            </div>
+          )}
+          {player.potential != null && (
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, marginBottom: 5 }}>
+                <span style={{ color: potClr, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  POT <PotArrow overall={player.overall} potential={player.potential} />
+                </span>
+                <span style={{ color: potClr }}>{player.potential}/99</span>
+              </div>
+              <div style={{ height: 8, background: 'var(--bg-surface-2)', borderRadius: 4, overflow: 'hidden' }}>
+                <div style={{ height: '100%', width: `${(player.potential / 99) * 100}%`, background: potClr, borderRadius: 4, transition: 'width 0.6s ease' }} />
+              </div>
+            </div>
+          )}
+          {skills.length > 0 && (
+            <>
+              <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-secondary)', marginBottom: 8 }}>Habilidades</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {skills.map(sk => (
+                  <span key={sk} style={{ fontSize: 12, fontWeight: 600, background: 'rgba(255,255,255,0.06)', backdropFilter: 'blur(6px)', border: '1px solid var(--border)', borderRadius: 20, padding: '3px 10px', color: 'var(--text)' }}>⚡ {sk}</span>
+                ))}
+              </div>
+            </>
           )}
         </div>
-      </div>
+      )}
 
       {history.length > 0 && (
         <div style={{ marginBottom: 28 }}>
@@ -1746,7 +2207,7 @@ function PlayerProfile({ player, onBack }) {
                 <div style={{ position: 'absolute', left: -20, top: 14, width: 10, height: 10, borderRadius: '50%', background: h.champion ? '#ffd700' : 'var(--accent)', border: '2px solid var(--bg-surface)' }} />
                 <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
-                    {h.league_image && <img src={`${UPLOADS}${h.league_image}`} alt="" width={24} height={24} style={{ borderRadius: 4, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />}
+                    {h.league_image && <img src={imgSrc(h.league_image)} alt="" width={24} height={24} style={{ borderRadius: 4, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />}
                     <span style={{ fontWeight: 700, fontSize: 14 }}>{h.league_name}</span>
                     {h.season && <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{h.season}</span>}
                     {h.champion && <span style={{ fontSize: 11, background: 'linear-gradient(135deg,#b8860b,#ffd700,#b8860b)', color: '#3b2800', borderRadius: 10, padding: '1px 8px', fontWeight: 700 }}>🏆 Campeão</span>}
@@ -1771,7 +2232,7 @@ function PlayerProfile({ player, onBack }) {
             {weeklyHighlights.map((wh, i) => (
               <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 12, padding: '10px 14px' }}>
                 {wh.league_image
-                  ? <img src={`${UPLOADS}${wh.league_image}`} alt="" width={28} height={28} style={{ borderRadius: 4, objectFit: 'contain', flexShrink: 0 }} onError={e => (e.target.style.display = 'none')} />
+                  ? <img src={imgSrc(wh.league_image)} alt="" width={28} height={28} style={{ borderRadius: 4, objectFit: 'contain', flexShrink: 0 }} onError={e => (e.target.style.display = 'none')} />
                   : <div style={{ width: 28, height: 28, background: 'var(--bg-surface-2)', borderRadius: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, flexShrink: 0 }}>⚽</div>}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>{wh.league_name}</div>
@@ -1799,7 +2260,7 @@ function PlayerProfile({ player, onBack }) {
               return (
                 <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--bg-surface)', border: `1px solid ${meta.color}30`, borderRadius: 12, padding: '10px 14px' }}>
                   {a.league_image
-                    ? <img src={`${UPLOADS}${a.league_image}`} alt="" width={28} height={28} style={{ borderRadius: 4, objectFit: 'contain', flexShrink: 0 }} onError={e => (e.target.style.display = 'none')} />
+                    ? <img src={imgSrc(a.league_image)} alt="" width={28} height={28} style={{ borderRadius: 4, objectFit: 'contain', flexShrink: 0 }} onError={e => (e.target.style.display = 'none')} />
                     : <div style={{ width: 28, height: 28, background: 'var(--bg-surface-2)', borderRadius: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, flexShrink: 0 }}>⚽</div>}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 600 }}>{a.league_name}</div>
@@ -1827,66 +2288,206 @@ function PlayerProfile({ player, onBack }) {
 
 // ── Players Page ──────────────────────────────────────────────────────────────
 
+function getPageNumbers(current, total) {
+  if (total <= 1) return [1];
+  const pages = new Set([1, total, current]);
+  for (let i = current - 2; i <= current + 2; i++) {
+    if (i > 0 && i <= total) pages.add(i);
+  }
+  const sorted = [...pages].sort((a, b) => a - b);
+  const result = [];
+  for (let i = 0; i < sorted.length; i++) {
+    if (i > 0 && sorted[i] - sorted[i - 1] > 1) result.push('...');
+    result.push(sorted[i]);
+  }
+  return result;
+}
+
+function pageBtnStyle(isActive, isDisabled) {
+  return {
+    minWidth: 32, height: 32, padding: '0 8px',
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    border: `1px solid ${isActive ? 'var(--accent)' : 'var(--border)'}`,
+    borderRadius: 6,
+    background: isActive ? 'var(--accent)' : 'var(--bg-surface)',
+    color: isActive ? '#fff' : 'var(--text)',
+    opacity: isDisabled ? 0.35 : 1,
+    cursor: isDisabled ? 'not-allowed' : 'pointer',
+    fontSize: 13, fontWeight: isActive ? 700 : 500,
+    pointerEvents: isDisabled ? 'none' : 'auto',
+    transition: 'background 0.15s',
+  };
+}
+
+function loadPS(key, def) {
+  try { return JSON.parse(sessionStorage.getItem('fc-players-state') || '{}')[key] ?? def; }
+  catch { return def; }
+}
+
 function PlayersPage({ teamFilter, onTeamFilterChange }) {
-  const [players, setPlayers] = useState([]);
-  const [teams, setTeams] = useState([]);
-  const [leagues, setLeagues] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [view, setView] = useState(() => localStorage.getItem('fc-players-view') || 'grid');
-  const [search, setSearch] = useState('');
-  const [sortBy, setSortBy] = useState('recent');
-  const [modal, setModal] = useState(null);
+  const LIMIT = 10;
+
+  // Pagination
+  const [page, setPage]             = useState(() => loadPS('page', 1));
+  const [totalPages, setTotalPages] = useState(0);
+  const [total, setTotal]           = useState(0);
+
+  // Data
+  const [players, setPlayers]               = useState([]);
+  const [teams, setTeams]                   = useState([]);
+  const [leagues, setLeagues]               = useState([]);
+  const [allPositions, setAllPositions]     = useState([]);
+  const [allNationalities, setAllNat]       = useState([]);
+  const [loading, setLoading]               = useState(true);
+
+  // View / sort
+  const [view, setView]   = useState(() => localStorage.getItem('fc-players-view') || 'grid');
+  const [sortBy, setSortBy] = useState(() => loadPS('sortBy', 'recent'));
+
+  // Filters — searchInput is the live value, search is debounced
+  const [searchInput, setSearchInput]       = useState(() => loadPS('search', ''));
+  const [search, setSearch]                 = useState(() => loadPS('search', ''));
+  const [filterPosition, setFilterPosition] = useState(() => loadPS('filterPosition', ''));
+  const [filterNationality, setFilterNat]   = useState(() => loadPS('filterNationality', ''));
+  const [filterOvrMin, setFilterOvrMin]     = useState(() => loadPS('filterOvrMin', ''));
+  const [filterOvrMax, setFilterOvrMax]     = useState(() => loadPS('filterOvrMax', ''));
+  const [leagueFilter, setLeagueFilter]     = useState(() => loadPS('leagueFilter', null));
+  const [leagueOptions, setLeagueOptions]   = useState([]);
+
+  // Modals
+  const [modal, setModal]               = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [exitingIds, setExitingIds] = useState(new Set());
+  const [exitingIds, setExitingIds]     = useState(new Set());
   const [profilePlayer, setProfilePlayer] = useState(null);
-  const [importModal, setImportModal] = useState(false);
+  const [importModal, setImportModal]   = useState(false);
+
+  // Refs
+  const searchTimerRef  = useRef(null);
+  const abortRef        = useRef(null);
+  const listTopRef      = useRef(null);
+  const teamFilterRef   = useRef(teamFilter);
 
   useEffect(() => { localStorage.setItem('fc-players-view', view); }, [view]);
 
-  const fetchPlayers = useCallback(async () => {
-    setLoading(true);
+  // Persist state for back-navigation restoration
+  useEffect(() => {
     try {
-      const res = await fetch(API_PLAYERS);
-      const data = await res.json();
-      setPlayers(Array.isArray(data) ? data : []);
-    } catch {
-      setPlayers([]);
-    } finally {
-      setLoading(false);
+      sessionStorage.setItem('fc-players-state', JSON.stringify({
+        page, search, filterPosition, filterNationality: filterNationality, filterOvrMin, filterOvrMax, sortBy, leagueFilter,
+      }));
+    } catch {}
+  }, [page, search, filterPosition, filterNationality, filterOvrMin, filterOvrMax, sortBy, leagueFilter]);
+
+  // Reset page when teamFilter changes from a parent (not on mount)
+  useEffect(() => {
+    if (teamFilterRef.current !== teamFilter) {
+      teamFilterRef.current = teamFilter;
+      setPage(1);
     }
+  }, [teamFilter]);
+
+  // Fetch positions + nationalities for filter dropdowns
+  const fetchMeta = useCallback(() => {
+    fetch('/api/players/meta')
+      .then(r => r.json())
+      .then(d => { setAllPositions(d.positions || []); setAllNat(d.nationalities || []); })
+      .catch(() => {});
   }, []);
 
+  useEffect(() => { fetchMeta(); }, [fetchMeta]);
+
   const fetchTeams = useCallback(async () => {
-    try {
-      const res = await fetch(API_TEAMS);
-      const data = await res.json();
-      setTeams(Array.isArray(data) ? data : []);
-    } catch {
-      setTeams([]);
-    }
+    try { const d = await fetch(API_TEAMS).then(r => r.json()); setTeams(Array.isArray(d) ? d : []); }
+    catch { setTeams([]); }
   }, []);
 
   const fetchLeagues = useCallback(async () => {
-    try {
-      const res = await fetch(API_LEAGUES);
-      const data = await res.json();
-      setLeagues(Array.isArray(data) ? data : []);
-    } catch {
-      setLeagues([]);
-    }
+    try { const d = await fetch(API_LEAGUES).then(r => r.json()); setLeagues(Array.isArray(d) ? d : []); }
+    catch { setLeagues([]); }
   }, []);
 
+  useEffect(() => { fetchTeams(); fetchLeagues(); }, [fetchTeams, fetchLeagues]);
+
   useEffect(() => {
-    fetchPlayers();
-    fetchTeams();
-    fetchLeagues();
-  }, [fetchPlayers, fetchTeams, fetchLeagues]);
+    fetch('/api/players/meta/leagues')
+      .then(r => r.json())
+      .then(data => {
+        if (!Array.isArray(data)) return;
+        setLeagueOptions(data.map(l => ({
+          value: l.id,
+          label: l.name,
+          count: parseInt(l.player_count),
+          icon: l.image_path
+            ? <img src={l.image_path.startsWith('http') ? l.image_path : `${UPLOADS}${l.image_path}`}
+                style={{ width: 16, height: 16, borderRadius: '50%', objectFit: 'cover' }}
+                onError={e => { e.target.style.display = 'none'; }}
+              />
+            : '🏆',
+        })));
+      })
+      .catch(() => {});
+  }, []);
+
+  const teamOptions = useMemo(() => [
+    { value: 0, label: 'Sem time' },
+    ...teams.map(t => ({
+      value: t.id,
+      label: t.name,
+      icon: t.image_path
+        ? <img src={`${UPLOADS}${t.image_path}`} style={{ width: 16, height: 16, borderRadius: '50%', objectFit: 'cover' }} alt="" />
+        : '🏟️',
+    })),
+  ], [teams]);
+
+  const positionOptions = useMemo(() =>
+    allPositions.map(p => ({ value: p, label: p })), [allPositions]);
+
+  const nationalityOptions = useMemo(() =>
+    allNationalities.map(n => ({ value: n, label: n })), [allNationalities]);
+
+  const fetchPlayers = useCallback(async () => {
+    if (abortRef.current) abortRef.current.abort();
+    abortRef.current = new AbortController();
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ page, limit: LIMIT, sort: sortBy });
+      if (search)              params.set('search', search);
+      if (filterPosition)      params.set('position', filterPosition);
+      if (filterNationality)   params.set('nationality', filterNationality);
+      if (filterOvrMin !== '')  params.set('overall_min', filterOvrMin);
+      if (filterOvrMax !== '')  params.set('overall_max', filterOvrMax);
+      if (teamFilter === 0)         params.set('team_id', '0');
+      else if (teamFilter != null)  params.set('team_id', teamFilter);
+      if (leagueFilter != null)     params.set('league_id', leagueFilter);
+
+      const json = await fetch(`${API_PLAYERS}?${params}`, { signal: abortRef.current.signal }).then(r => r.json());
+      setPlayers(Array.isArray(json.data) ? json.data : []);
+      setTotalPages(json.pagination?.totalPages ?? 0);
+      setTotal(json.pagination?.total ?? 0);
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      setPlayers([]); setTotalPages(0); setTotal(0);
+    } finally {
+      setLoading(false);
+    }
+  }, [page, search, filterPosition, filterNationality, filterOvrMin, filterOvrMax, sortBy, teamFilter, leagueFilter]);
+
+  useEffect(() => { fetchPlayers(); }, [fetchPlayers]);
+
+  // Search debounce — update UI immediately, fire API after 400 ms
+  const handleSearchChange = (value) => {
+    setSearchInput(value);
+    clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = setTimeout(() => { setSearch(value); setPage(1); }, 400);
+  };
+
+  const handlePageChange = (newPage) => {
+    setPage(newPage);
+    listTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const handleSave = async (formData, id) => {
-    const res = await fetch(id ? `${API_PLAYERS}/${id}` : API_PLAYERS, {
-      method: id ? 'PUT' : 'POST',
-      body: formData,
-    });
+    const res = await fetch(id ? `${API_PLAYERS}/${id}` : API_PLAYERS, { method: id ? 'PUT' : 'POST', body: formData });
     if (!res.ok) throw new Error('Save failed');
     await fetchPlayers();
   };
@@ -1895,53 +2496,40 @@ function PlayersPage({ teamFilter, onTeamFilterChange }) {
     const id = deleteTarget.id;
     setDeleteTarget(null);
     setExitingIds(s => new Set([...s, id]));
-    try {
-      await fetch(`${API_PLAYERS}/${id}`, { method: 'DELETE' });
-    } finally {
+    try { await fetch(`${API_PLAYERS}/${id}`, { method: 'DELETE' }); } finally {
       setTimeout(() => {
-        setPlayers(prev => prev.filter(p => p.id !== id));
         setExitingIds(s => { const n = new Set(s); n.delete(id); return n; });
+        fetchPlayers();
       }, 340);
     }
   };
 
-  let filtered = players;
-  if (teamFilter === 0) {
-    filtered = filtered.filter(p => !p.team_id);
-  } else if (teamFilter != null) {
-    filtered = filtered.filter(p => p.team_id === teamFilter);
-  }
-  if (search) {
-    filtered = filtered.filter(p => p.name.toLowerCase().includes(search.toLowerCase()));
-  }
+  // Active filter chips shown below the toolbar
+  const activeFilters = [
+    search           && { key: 'search', label: `"${search}"`,        clear: () => { setSearch(''); setSearchInput(''); setPage(1); } },
+    leagueFilter != null && { key: 'league', label: leagueOptions.find(l => l.value === leagueFilter)?.label ?? 'Liga', clear: () => { setLeagueFilter(null); setPage(1); } },
+    teamFilter === 0 && { key: 'team0',  label: 'Sem time',            clear: () => { onTeamFilterChange(null); setPage(1); } },
+    teamFilter > 0   && { key: 'team',   label: teams.find(t => t.id === teamFilter)?.name, clear: () => { onTeamFilterChange(null); setPage(1); } },
+    filterPosition   && { key: 'pos',   label: filterPosition,          clear: () => { setFilterPosition(''); setPage(1); } },
+    filterNationality && { key: 'nat',  label: filterNationality,       clear: () => { setFilterNat(''); setPage(1); } },
+    (filterOvrMin !== '' || filterOvrMax !== '') && {
+      key: 'ovr', label: `OVR ${filterOvrMin || 0}–${filterOvrMax || 99}`,
+      clear: () => { setFilterOvrMin(''); setFilterOvrMax(''); setPage(1); },
+    },
+  ].filter(Boolean);
 
-  const sorted = [...filtered];
-  if (sortBy === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name));
-  else if (sortBy === 'goals') sorted.sort((a, b) => b.goals - a.goals);
-  else if (sortBy === 'assists') sorted.sort((a, b) => b.assists - a.assists);
+  const pageNumbers = getPageNumbers(page, totalPages);
+  const rangeStart  = total === 0 ? 0 : (page - 1) * LIMIT + 1;
+  const rangeEnd    = Math.min(page * LIMIT, total);
 
   const emptyContent = () => {
-    if (search) {
+    const hasFilters = search || filterPosition || filterNationality || filterOvrMin || filterOvrMax || teamFilter != null || leagueFilter != null;
+    if (hasFilters) {
       return (
         <div className="empty">
           <div className="empty-icon">🔍</div>
           <h2 className="empty-title">Nenhum jogador encontrado</h2>
-          <p className="empty-desc">Nenhum jogador corresponde a &ldquo;{search}&rdquo;. Tente outro termo.</p>
-        </div>
-      );
-    }
-    if (teamFilter != null) {
-      const tmName = teamFilter === 0 ? 'sem time' : (teams.find(t => t.id === teamFilter)?.name ?? 'este time');
-      return (
-        <div className="empty">
-          <div className="empty-icon">👤</div>
-          <h2 className="empty-title">Nenhum jogador aqui</h2>
-          <p className="empty-desc">
-            Não há jogadores cadastrados {teamFilter === 0 ? 'sem time' : `no time ${tmName}`}.
-          </p>
-          <button className="btn-primary" onClick={e => { addRipple(e); setModal({}); }}>
-            <Ic.Plus /> Adicionar Jogador
-          </button>
+          <p className="empty-desc">Nenhum jogador corresponde aos filtros ativos. Tente outros critérios.</p>
         </div>
       );
     }
@@ -1968,7 +2556,7 @@ function PlayersPage({ teamFilter, onTeamFilterChange }) {
       <div className="page-toolbar">
         <div className="toolbar-left">
           <span className="page-section-title"><Ic.Person /> Jogadores</span>
-          <span className="header-badge" aria-label={`${players.length} jogadores`}>{players.length}</span>
+          <span className="header-badge" aria-label={`${total} jogadores`}>{total.toLocaleString('pt-BR')}</span>
         </div>
         <div className="toolbar-right">
           <div className="search-wrap">
@@ -1977,51 +2565,82 @@ function PlayersPage({ teamFilter, onTeamFilterChange }) {
               className="search-input"
               type="search"
               placeholder="Buscar jogador…"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
+              value={searchInput}
+              onChange={e => handleSearchChange(e.target.value)}
               aria-label="Buscar jogador"
+            />
+          </div>
+          {leagueOptions.length > 0 && (
+            <div style={{ width: 185, flexShrink: 0 }}>
+              <SearchableSelect
+                options={leagueOptions}
+                value={leagueFilter}
+                onChange={(val) => { setLeagueFilter(val); setPage(1); }}
+                placeholder="Todas as ligas"
+                emptyLabel="Todas as ligas"
+              />
+            </div>
+          )}
+          <div style={{ width: 185, flexShrink: 0 }}>
+            <SearchableSelect
+              options={teamOptions}
+              value={teamFilter}
+              onChange={(val) => { onTeamFilterChange(val); setPage(1); }}
+              placeholder="Todos os times"
+              emptyLabel="Todos os times"
+            />
+          </div>
+          {allPositions.length > 0 && (
+            <div style={{ width: 160, flexShrink: 0 }}>
+              <SearchableSelect
+                options={positionOptions}
+                value={filterPosition || null}
+                onChange={(val) => { setFilterPosition(val ?? ''); setPage(1); }}
+                placeholder="Todas as posições"
+                emptyLabel="Todas as posições"
+              />
+            </div>
+          )}
+          {allNationalities.length > 0 && (
+            <div style={{ width: 170, flexShrink: 0 }}>
+              <SearchableSelect
+                options={nationalityOptions}
+                value={filterNationality || null}
+                onChange={(val) => { setFilterNat(val ?? ''); setPage(1); }}
+                placeholder="Todas as nac."
+                emptyLabel="Todas as nac."
+              />
+            </div>
+          )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }} title="Faixa de Overall">
+            <span style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>OVR</span>
+            <input type="number" min="0" max="99" value={filterOvrMin} placeholder="0"
+              onChange={e => { setFilterOvrMin(e.target.value); setPage(1); }}
+              style={{ width: 42, background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text)', padding: '4px 6px', fontSize: 12 }}
+            />
+            <span style={{ color: 'var(--text-secondary)' }}>–</span>
+            <input type="number" min="0" max="99" value={filterOvrMax} placeholder="99"
+              onChange={e => { setFilterOvrMax(e.target.value); setPage(1); }}
+              style={{ width: 42, background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text)', padding: '4px 6px', fontSize: 12 }}
             />
           </div>
           <select
             className="filter-select"
-            value={teamFilter == null ? '' : teamFilter === 0 ? '0' : String(teamFilter)}
-            onChange={e => {
-              const v = e.target.value;
-              onTeamFilterChange(v === '' ? null : v === '0' ? 0 : parseInt(v));
-            }}
-            aria-label="Filtrar por time"
-          >
-            <option value="">Todos os times</option>
-            <option value="0">Sem time</option>
-            {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-          <select
-            className="filter-select"
             value={sortBy}
-            onChange={e => setSortBy(e.target.value)}
+            onChange={e => { setSortBy(e.target.value); setPage(1); }}
             aria-label="Ordenar jogadores"
           >
             <option value="recent">Mais recente</option>
             <option value="name">Nome</option>
             <option value="goals">Mais gols</option>
             <option value="assists">Mais assistências</option>
+            <option value="ovr">Maior Overall</option>
+            <option value="pot">Maior Potencial</option>
+            <option value="youngest">Mais jovem</option>
+            <option value="oldest">Mais velho</option>
           </select>
-          <button
-            className={`btn-icon${view === 'grid' ? ' active' : ''}`}
-            onClick={() => setView('grid')}
-            title="Grade"
-            aria-pressed={view === 'grid'}
-          >
-            <Ic.Grid />
-          </button>
-          <button
-            className={`btn-icon${view === 'list' ? ' active' : ''}`}
-            onClick={() => setView('list')}
-            title="Lista"
-            aria-pressed={view === 'list'}
-          >
-            <Ic.List />
-          </button>
+          <button className={`btn-icon${view === 'grid' ? ' active' : ''}`} onClick={() => setView('grid')} title="Grade" aria-pressed={view === 'grid'}><Ic.Grid /></button>
+          <button className={`btn-icon${view === 'list' ? ' active' : ''}`} onClick={() => setView('list')} title="Lista" aria-pressed={view === 'list'}><Ic.List /></button>
           <button className="btn-secondary" onClick={() => setImportModal(true)} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <Ic.Upload /> Importar JSON
           </button>
@@ -2031,19 +2650,58 @@ function PlayersPage({ teamFilter, onTeamFilterChange }) {
         </div>
       </div>
 
+      {/* Active filter chips */}
+      {activeFilters.length > 0 && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingBottom: 12, alignItems: 'center' }}>
+          <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Filtros:</span>
+          {activeFilters.map(f => (
+            <button key={f.key} onClick={f.clear} style={{
+              display: 'flex', alignItems: 'center', gap: 4, padding: '3px 10px',
+              background: 'var(--bg-surface)', border: '1px solid var(--accent)',
+              borderRadius: 20, fontSize: 12, color: 'var(--accent)', cursor: 'pointer', fontWeight: 600,
+            }}>
+              {f.label} <span style={{ fontSize: 15, lineHeight: 1 }}>×</span>
+            </button>
+          ))}
+          {activeFilters.length > 1 && (
+            <button
+              onClick={() => {
+                setSearch(''); setSearchInput(''); setFilterPosition('');
+                setFilterNat(''); setFilterOvrMin(''); setFilterOvrMax('');
+                setLeagueFilter(null); onTeamFilterChange(null); setPage(1);
+              }}
+              style={{ fontSize: 11, color: 'var(--text-secondary)', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline', padding: '3px 6px' }}
+            >
+              Limpar tudo
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Scroll anchor + context info */}
+      <div ref={listTopRef} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, fontSize: 12, color: 'var(--text-secondary)' }}>
+        <span>
+          {loading
+            ? 'Carregando...'
+            : total === 0
+              ? 'Nenhum resultado'
+              : `Mostrando ${rangeStart.toLocaleString('pt-BR')}–${rangeEnd.toLocaleString('pt-BR')} de ${total.toLocaleString('pt-BR')} jogador(es)`}
+        </span>
+      </div>
+
       {loading ? (
         view === 'grid' ? (
           <div className="grid grid--players">
-            {Array.from({ length: 8 }, (_, i) => <SkeletonPlayerCard key={i} />)}
+            {Array.from({ length: LIMIT }, (_, i) => <SkeletonPlayerCard key={i} />)}
           </div>
         ) : (
           <div className="spinner-wrap"><div className="spinner" /></div>
         )
-      ) : sorted.length === 0 ? (
+      ) : players.length === 0 ? (
         emptyContent()
       ) : view === 'grid' ? (
         <div className="grid grid--players">
-          {sorted.map((player, i) => (
+          {players.map((player, i) => (
             <PlayerCard
               key={player.id}
               player={player}
@@ -2062,15 +2720,20 @@ function PlayersPage({ teamFilter, onTeamFilterChange }) {
               <tr>
                 <th aria-label="Foto" />
                 <th>Jogador</th>
+                <th>Posições</th>
+                <th>OVR</th>
+                <th>POT</th>
+                <th>Nacionalidade</th>
+                <th>Idade</th>
                 <th>Gols</th>
-                <th>Assistências</th>
+                <th>Assist.</th>
                 <th>Ligas</th>
                 <th>Time</th>
                 <th style={{ textAlign: 'right' }}>Ações</th>
               </tr>
             </thead>
             <tbody>
-              {sorted.map((player, i) => (
+              {players.map((player, i) => (
                 <PlayerRow
                   key={player.id}
                   player={player}
@@ -2083,6 +2746,26 @@ function PlayersPage({ teamFilter, onTeamFilterChange }) {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* Pagination controls */}
+      {!loading && totalPages > 1 && (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, marginTop: 20, marginBottom: 8 }}>
+          <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <button onClick={() => handlePageChange(1)}           disabled={page === 1}          style={pageBtnStyle(false, page === 1)}          title="Primeira página">«</button>
+            <button onClick={() => handlePageChange(page - 1)}    disabled={page === 1}          style={pageBtnStyle(false, page === 1)}          title="Anterior">‹</button>
+            {pageNumbers.map((p, i) =>
+              p === '...'
+                ? <span key={`d${i}`} style={{ padding: '0 4px', color: 'var(--text-secondary)', fontSize: 13, userSelect: 'none' }}>…</span>
+                : <button key={p} onClick={() => handlePageChange(p)} style={pageBtnStyle(p === page, false)}>{p}</button>
+            )}
+            <button onClick={() => handlePageChange(page + 1)}    disabled={page === totalPages} style={pageBtnStyle(false, page === totalPages)} title="Próxima">›</button>
+            <button onClick={() => handlePageChange(totalPages)}   disabled={page === totalPages} style={pageBtnStyle(false, page === totalPages)} title="Última página">»</button>
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+            Página {page.toLocaleString('pt-BR')} de {totalPages.toLocaleString('pt-BR')}
+          </div>
         </div>
       )}
 
@@ -2109,7 +2792,7 @@ function PlayersPage({ teamFilter, onTeamFilterChange }) {
           entity="players"
           existingItems={players}
           onClose={() => setImportModal(false)}
-          onSuccess={fetchPlayers}
+          onSuccess={() => { fetchPlayers(); fetchMeta(); }}
         />
       )}
     </>
@@ -2149,7 +2832,7 @@ function TeamProfile({ teamId, onBack, onViewCoach }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 24, background: 'var(--card-bg)', backdropFilter: 'blur(12px)', borderRadius: 16, padding: 24, marginBottom: 24, border: '1px solid var(--card-border)' }}>
         <div style={{ width: 100, height: 100, flexShrink: 0 }}>
           {team.image_path
-            ? <img src={`${UPLOADS}${team.image_path}`} alt={team.name} style={{ width: 100, height: 100, objectFit: 'contain', borderRadius: 12 }} onError={e => (e.target.style.display = 'none')} />
+            ? <img src={imgSrc(team.image_path)} alt={team.name} style={{ width: 100, height: 100, objectFit: 'contain', borderRadius: 12 }} onError={e => (e.target.style.display = 'none')} />
             : <div style={{ width: 100, height: 100, background: 'var(--bg-surface-2)', borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 48 }}>🛡️</div>}
         </div>
         <div style={{ flex: 1 }}>
@@ -2162,7 +2845,7 @@ function TeamProfile({ teamId, onBack, onViewCoach }) {
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {leagues.map(l => (
               <span key={l.id} className="league-badge" title={l.league_name}>
-                {l.league_image && <img src={`${UPLOADS}${l.league_image}`} alt="" width={13} height={13} className="badge-logo" onError={e => (e.target.style.display = 'none')} />}
+                {l.league_image && <img src={imgSrc(l.league_image)} alt="" width={13} height={13} className="badge-logo" onError={e => (e.target.style.display = 'none')} />}
                 <span className="badge-text">{l.league_name}{l.champion ? ' 🏆' : ''}</span>
               </span>
             ))}
@@ -2183,7 +2866,7 @@ function TeamProfile({ teamId, onBack, onViewCoach }) {
                 onMouseLeave={e => (e.currentTarget.style.borderColor = 'var(--card-border)')}
               >
                 {c.image_path
-                  ? <img src={`${UPLOADS}${c.image_path}`} alt="" style={{ width: 44, height: 44, borderRadius: '50%', objectFit: 'cover', objectPosition: 'top center', flexShrink: 0 }} onError={e => (e.target.style.display = 'none')} />
+                  ? <img src={imgSrc(c.image_path)} alt="" style={{ width: 44, height: 44, borderRadius: '50%', objectFit: 'cover', objectPosition: 'top center', flexShrink: 0 }} onError={e => (e.target.style.display = 'none')} />
                   : <div style={{ width: 44, height: 44, borderRadius: '50%', background: 'var(--bg-surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, flexShrink: 0 }}>📋</div>}
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}</div>
@@ -2516,9 +3199,9 @@ function WeekHighlightFormModal({ leagueId, highlight, onClose, onSaved }) {
 // ── Weekly Highlights — Modal de gestão de jogadores ────────────────────────
 
 function MiniPlayerPhoto({ src, alt, size = 36 }) {
-  const [err, setErr] = useState(false);
-  if (!src || err) return <div style={{ width: size, height: size, borderRadius: '50%', background: 'var(--bg-surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: size * 0.45, flexShrink: 0 }}>👤</div>;
-  return <img src={`${UPLOADS}${src}`} alt={alt} style={{ width: size, height: size, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} onError={() => setErr(true)} />;
+  const { resolved, handleError } = useSafeImg(src, FB_PERSON);
+  if (!src) return <div style={{ width: size, height: size, borderRadius: '50%', background: 'var(--bg-surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: size * 0.45, flexShrink: 0 }}>👤</div>;
+  return <img src={resolved} alt={alt} style={{ width: size, height: size, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} onError={handleError} />;
 }
 
 function WeekHighlightPlayersModal({ leagueId, highlight, onClose, onChanged }) {
@@ -2918,301 +3601,8 @@ function WeeklyHighlightsTab({ leagueId, onCountChange }) {
   );
 }
 
-// ── Import Modal ──────────────────────────────────────────────────────────────
+// ── Import Modal (extracted to ./components/ImportModal.jsx) ──────────────────
 
-const IMPORT_EXAMPLES = {
-  leagues: [
-    { name: 'Premier League', season: '2023/24', country: 'Inglaterra', image_url: 'https://upload.wikimedia.org/wikipedia/en/f/f2/Premier_League_Logo.svg' },
-    { name: 'La Liga', season: '2023/24', country: 'Espanha', image_url: 'https://upload.wikimedia.org/wikipedia/commons/1/13/LaLiga_logo_2023.svg' },
-    { name: 'Bundesliga', season: '2023/24', country: 'Alemanha' },
-  ],
-  teams: [
-    { name: 'Arsenal', country: 'Inglaterra', founded_year: 1886, image_url: 'https://upload.wikimedia.org/wikipedia/en/5/53/Arsenal_FC.svg' },
-    { name: 'Barcelona', country: 'Espanha', founded_year: 1899, image_url: 'https://upload.wikimedia.org/wikipedia/en/4/47/FC_Barcelona_%28crest%29.svg' },
-    { name: 'Bayern Munich', country: 'Alemanha', founded_year: 1900 },
-  ],
-  players: [
-    { name: 'Erling Haaland', team_name: 'Manchester City' },
-    { name: 'Bukayo Saka', team_name: 'Arsenal' },
-    { name: 'Vinicius Jr', team_name: 'Real Madrid' },
-  ],
-  awards: [
-    { league_name: 'Premier League', season: '2023/24', category: 'top_scorers', player_name: 'Erling Haaland', position_in_ranking: 1, stat_value: 27 },
-    { league_name: 'Premier League', season: '2023/24', category: 'top_scorers', player_name: 'Cole Palmer', position_in_ranking: 2, stat_value: 22 },
-    { league_name: 'Premier League', season: '2023/24', category: 'top_assists', player_name: 'Bukayo Saka', position_in_ranking: 1, stat_value: 15 },
-    { league_name: 'Premier League', season: '2023/24', category: 'top_goalkeepers', player_name: 'David Raya', position_in_ranking: 1, stat_value: 8 },
-  ],
-};
-
-const IMPORT_CONFIG = {
-  leagues: { label: 'Ligas',    icon: '🏆', endpoint: '/api/import/leagues', previewFields: ['season', 'country'] },
-  teams:   { label: 'Times',    icon: '🛡️', endpoint: '/api/import/teams',   previewFields: ['country', 'founded_year'] },
-  players: { label: 'Jogadores', icon: '👤', endpoint: '/api/import/players', previewFields: ['team_name'] },
-  awards: {
-    label: 'Prêmios', icon: '🏅', endpoint: '/api/import/awards',
-    nameField: 'player_name', hasImage: false,
-    previewFields: ['league_name', 'season', 'category', 'position_in_ranking', 'stat_value'],
-    validateFn: (item) => {
-      if (!item.season?.trim()) return "Campo 'season' é obrigatório";
-      if (!['top_scorers', 'top_assists', 'top_goalkeepers'].includes(item.category)) return "category inválida (use: top_scorers, top_assists, top_goalkeepers)";
-      if (!item.player_name && !item.player_id) return "player_name ou player_id é obrigatório";
-      if (!item.league_name && !item.league_id) return "league_name ou league_id é obrigatório";
-      const pos = parseInt(item.position_in_ranking);
-      if (!pos || pos < 1 || pos > 5) return "position_in_ranking deve ser entre 1 e 5";
-      return null;
-    },
-  },
-};
-
-const STEP_LABELS = [['1', 'Editar'], ['2', 'Preview'], ['3', 'Resultado']];
-
-function ImportModal({ entity, onClose, onSuccess, existingItems = [] }) {
-  const config = IMPORT_CONFIG[entity];
-  const [step, setStep] = useState(1);
-  const [jsonText, setJsonText] = useState(() => JSON.stringify(IMPORT_EXAMPLES[entity], null, 2));
-  const [jsonError, setJsonError] = useState(null);
-  const [parsedData, setParsedData] = useState(IMPORT_EXAMPLES[entity]);
-  const [importing, setImporting] = useState(false);
-  const [importResult, setImportResult] = useState(null);
-
-  useEffect(() => {
-    try {
-      const parsed = JSON.parse(jsonText);
-      if (!Array.isArray(parsed)) throw new Error('O JSON deve ser um array [ ... ]');
-      setParsedData(parsed);
-      setJsonError(null);
-    } catch (err) {
-      setParsedData(null);
-      setJsonError(err.message);
-    }
-  }, [jsonText]);
-
-  const preview = useMemo(() => {
-    if (!parsedData) return [];
-    return parsedData.map((item, i) => {
-      if (config.validateFn) {
-        const err = config.validateFn(item);
-        return { index: i, item, action: err ? 'error' : 'create', error: err };
-      }
-      if (!item.name?.trim()) return { index: i, item, action: 'error', error: "Campo 'name' é obrigatório" };
-      const existing = existingItems.find(e =>
-        (item.id && e.id == item.id) ||
-        (e.name?.toLowerCase() === item.name.trim().toLowerCase())
-      );
-      return { index: i, item, action: existing ? 'update' : 'create' };
-    });
-  }, [parsedData, existingItems, config]);
-
-  const countsByAction = preview.reduce((acc, p) => { acc[p.action] = (acc[p.action] || 0) + 1; return acc; }, {});
-  const allErrors = preview.length > 0 && preview.every(p => p.action === 'error');
-
-  const handleFileLoad = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => setJsonText(ev.target.result);
-    reader.readAsText(file);
-    e.target.value = '';
-  };
-
-  const handleImport = async () => {
-    setImporting(true);
-    try {
-      const res = await fetch(config.endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data: parsedData }),
-      });
-      const data = await res.json();
-      setImportResult(data);
-    } catch (err) {
-      setImportResult({ success: false, summary: { total: 0, created: 0, updated: 0, errors: 1, warnings: 0 }, results: [{ index: 0, action: 'error', name: null, error: err.message }] });
-    }
-    setImporting(false);
-    setStep(3);
-  };
-
-  const inputSt = { background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 8, padding: '6px 10px', color: 'var(--text)', fontSize: 13, outline: 'none', width: '100%' };
-
-  const stepperItem = (n, label, i) => {
-    const stepNum = parseInt(n);
-    const active = step === stepNum;
-    const done = step > stepNum;
-    return (
-      <div key={n} style={{ display: 'flex', alignItems: 'center', gap: i < 2 ? 0 : undefined }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-          <div style={{ width: 24, height: 24, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, background: done ? '#00c853' : active ? 'var(--accent)' : 'var(--bg-surface-2)', color: (done || active) ? '#fff' : 'var(--text-secondary)', flexShrink: 0 }}>
-            {done ? '✓' : n}
-          </div>
-          <span style={{ fontSize: 12, fontWeight: active ? 700 : 500, color: active ? 'var(--text)' : 'var(--text-secondary)' }}>{label}</span>
-        </div>
-        {i < 2 && <div style={{ width: 32, height: 1, background: step > stepNum ? '#00c853' : 'var(--border)', margin: '0 6px' }} />}
-      </div>
-    );
-  };
-
-  return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <div style={{ background: 'var(--card-bg)', borderRadius: 18, width: '100%', maxWidth: 700, maxHeight: '94vh', display: 'flex', flexDirection: 'column', border: '1px solid var(--card-border)', backdropFilter: 'blur(16px)', boxShadow: '0 8px 40px rgba(0,0,0,0.5)' }}>
-
-        {/* Header */}
-        <div style={{ padding: '18px 22px 14px', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 14 }}>
-            <div>
-              <h2 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>Importar {config.label} via JSON</h2>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>Registros existentes serão atualizados, novos serão criados automaticamente</div>
-            </div>
-            <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', padding: 4, flexShrink: 0 }}><Ic.X /></button>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center' }}>
-            {STEP_LABELS.map(([n, label], i) => stepperItem(n, label, i))}
-          </div>
-        </div>
-
-        {/* Step 1: JSON Editor */}
-        {step === 1 && (
-          <>
-            <div style={{ flex: 1, overflowY: 'auto', padding: '16px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <label style={{ cursor: 'pointer', padding: '6px 14px', background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <Ic.Upload /> Carregar .json
-                  <input type="file" accept=".json,application/json" onChange={handleFileLoad} style={{ display: 'none' }} />
-                </label>
-                <button onClick={() => setJsonText(JSON.stringify(IMPORT_EXAMPLES[entity], null, 2))}
-                  style={{ padding: '6px 14px', background: 'none', border: '1px solid var(--border)', borderRadius: 8, fontSize: 13, color: 'var(--text-secondary)', cursor: 'pointer', fontWeight: 600 }}>
-                  Exemplo
-                </button>
-                <div style={{ marginLeft: 'auto', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-                  {jsonError
-                    ? <><span style={{ color: '#ef4444', fontWeight: 700 }}>✗</span><span style={{ color: '#ef4444' }}>JSON inválido</span></>
-                    : parsedData
-                      ? <><span style={{ color: '#00c853', fontWeight: 700 }}>✓</span><span style={{ color: '#00c853' }}>{parsedData.length} item(s)</span></>
-                      : null}
-                </div>
-              </div>
-              <textarea
-                value={jsonText}
-                onChange={e => setJsonText(e.target.value)}
-                spellCheck={false}
-                style={{
-                  width: '100%', minHeight: 300, padding: '14px 16px',
-                  background: 'var(--bg-surface)',
-                  border: `1.5px solid ${jsonError ? '#ef4444' : (parsedData && !jsonError) ? '#00c853' : 'var(--border)'}`,
-                  borderRadius: 10, color: 'var(--text)', fontSize: 13,
-                  fontFamily: '"JetBrains Mono", "Fira Code", Consolas, "Courier New", monospace',
-                  lineHeight: 1.6, resize: 'vertical', outline: 'none', boxSizing: 'border-box',
-                  transition: 'border-color 0.2s',
-                }}
-              />
-              {jsonError && (
-                <div style={{ fontSize: 12, color: '#ef4444', padding: '8px 12px', background: '#ef444415', borderRadius: 8, display: 'flex', gap: 6, alignItems: 'flex-start' }}>
-                  <span>⚠️</span><span>{jsonError}</span>
-                </div>
-              )}
-            </div>
-            <div style={{ display: 'flex', gap: 8, padding: '14px 22px', borderTop: '1px solid var(--border)', flexShrink: 0 }}>
-              <button onClick={onClose} className="btn-secondary" style={{ flex: 1, fontSize: 13 }}>Cancelar</button>
-              <button onClick={() => setStep(2)} disabled={!parsedData || parsedData.length === 0}
-                style={{ flex: 2, fontSize: 13, padding: '9px 0', background: parsedData?.length ? 'var(--accent)' : 'var(--bg-surface-2)', color: parsedData?.length ? '#fff' : 'var(--text-secondary)', border: 'none', borderRadius: 8, cursor: parsedData?.length ? 'pointer' : 'not-allowed', fontWeight: 700 }}>
-                Próximo →
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* Step 2: Preview */}
-        {step === 2 && (
-          <>
-            <div style={{ flex: 1, overflowY: 'auto', padding: '16px 22px' }}>
-              <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
-                {(countsByAction.create || 0) > 0 && <span style={{ background: '#00c85320', color: '#00c853', borderRadius: 20, padding: '4px 12px', fontSize: 12, fontWeight: 700 }}>🟢 {countsByAction.create} a criar</span>}
-                {(countsByAction.update || 0) > 0 && <span style={{ background: '#f59e0b20', color: '#f59e0b', borderRadius: 20, padding: '4px 12px', fontSize: 12, fontWeight: 700 }}>🟡 {countsByAction.update} a atualizar</span>}
-                {(countsByAction.error || 0) > 0 && <span style={{ background: '#ef444420', color: '#ef4444', borderRadius: 20, padding: '4px 12px', fontSize: 12, fontWeight: 700 }}>🔴 {countsByAction.error} com erro</span>}
-              </div>
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                  <thead>
-                    <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                      {['#', config.nameField ? 'Jogador' : 'Nome', ...config.previewFields, ...(config.hasImage !== false ? ['Imagem'] : []), 'Ação'].map(h => (
-                        <th key={h} style={{ padding: '8px 10px', textAlign: 'left', color: 'var(--text-secondary)', fontWeight: 600, fontSize: 11, whiteSpace: 'nowrap' }}>{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.map((p, i) => (
-                      <tr key={i} style={{ borderBottom: '1px solid var(--border)', background: i % 2 === 0 ? 'transparent' : 'var(--bg-surface)' }}>
-                        <td style={{ padding: '8px 10px', color: 'var(--text-secondary)', fontSize: 12 }}>{p.index + 1}</td>
-                        <td style={{ padding: '8px 10px', fontWeight: 600 }}>{p.item[config.nameField || 'name'] || <span style={{ color: '#ef4444' }}>?</span>}</td>
-                        {config.previewFields.map(f => (
-                          <td key={f} style={{ padding: '8px 10px', color: 'var(--text-secondary)' }}>{p.item[f] ?? '—'}</td>
-                        ))}
-                        {config.hasImage !== false && (
-                          <td style={{ padding: '8px 10px' }}>
-                            {p.item.image_url
-                              ? <img src={p.item.image_url} alt="" width={28} height={28} style={{ borderRadius: 4, objectFit: 'contain', verticalAlign: 'middle', display: 'block' }} onError={e => (e.target.style.opacity = '0.3')} />
-                              : <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>—</span>}
-                          </td>
-                        )}
-                        <td style={{ padding: '8px 10px' }}>
-                          {p.action === 'create' && <span style={{ background: '#00c85320', color: '#00c853', borderRadius: 12, padding: '2px 8px', fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap' }}>🟢 Criar</span>}
-                          {p.action === 'update' && <span style={{ background: '#f59e0b20', color: '#f59e0b', borderRadius: 12, padding: '2px 8px', fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap' }}>🟡 Atualizar</span>}
-                          {p.action === 'error' && <span style={{ background: '#ef444420', color: '#ef4444', borderRadius: 12, padding: '2px 8px', fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap' }} title={p.error}>🔴 Erro</span>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 8, padding: '14px 22px', borderTop: '1px solid var(--border)', flexShrink: 0 }}>
-              <button onClick={() => setStep(1)} className="btn-secondary" style={{ flex: 1, fontSize: 13 }}>← Voltar</button>
-              <button onClick={handleImport} disabled={allErrors || importing}
-                style={{ flex: 2, fontSize: 13, padding: '9px 0', background: !allErrors && !importing ? 'var(--accent)' : 'var(--bg-surface-2)', color: !allErrors && !importing ? '#fff' : 'var(--text-secondary)', border: 'none', borderRadius: 8, cursor: !allErrors && !importing ? 'pointer' : 'not-allowed', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                {importing ? <><div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> Importando...</> : 'Importar agora'}
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* Step 3: Result */}
-        {step === 3 && importResult && (
-          <>
-            <div style={{ flex: 1, overflowY: 'auto', padding: '16px 22px' }}>
-              <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>
-                <span style={{ background: '#00c85320', color: '#00c853', borderRadius: 20, padding: '6px 14px', fontSize: 13, fontWeight: 700 }}>🟢 {importResult.summary?.created || 0} criados</span>
-                <span style={{ background: '#f59e0b20', color: '#f59e0b', borderRadius: 20, padding: '6px 14px', fontSize: 13, fontWeight: 700 }}>🟡 {importResult.summary?.updated || 0} atualizados</span>
-                {(importResult.summary?.errors || 0) > 0 && <span style={{ background: '#ef444420', color: '#ef4444', borderRadius: 20, padding: '6px 14px', fontSize: 13, fontWeight: 700 }}>🔴 {importResult.summary.errors} erros</span>}
-                {(importResult.summary?.warnings || 0) > 0 && <span style={{ background: '#a855f720', color: '#a855f7', borderRadius: 20, padding: '6px 14px', fontSize: 13, fontWeight: 700 }}>⚠️ {importResult.summary.warnings} avisos</span>}
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {(importResult.results || []).map((r, i) => (
-                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', background: 'var(--bg-surface)', borderRadius: 10, animation: 'cardEnter 0.3s ease both', animationDelay: `${i * 35}ms` }}>
-                    <span style={{ fontSize: 16, flexShrink: 0 }}>
-                      {r.action === 'created' ? '✅' : r.action === 'updated' ? '🔄' : '❌'}
-                    </span>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>{r.name || `Item ${r.index + 1}`}</div>
-                      {r.warning && <div style={{ fontSize: 11, color: '#f59e0b', marginTop: 2 }}>⚠️ {r.warning}</div>}
-                      {r.error && <div style={{ fontSize: 11, color: '#ef4444', marginTop: 2 }}>{r.error}</div>}
-                    </div>
-                    <span style={{ fontSize: 11, color: 'var(--text-secondary)', flexShrink: 0 }}>
-                      {r.action === 'created' ? 'criado' : r.action === 'updated' ? 'atualizado' : 'erro'}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div style={{ padding: '14px 22px', borderTop: '1px solid var(--border)', flexShrink: 0 }}>
-              <button onClick={() => { onSuccess?.(); onClose(); }} className="btn-primary" style={{ width: '100%', fontSize: 13 }}>
-                ✓ Fechar e atualizar lista
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
 
 // ── League Awards ─────────────────────────────────────────────────────────────
 
@@ -3777,6 +4167,16 @@ function LeagueProfile({ leagueId, initialTab = 'overview', onBack, onViewCoach 
   const [league, setLeague] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState(initialTab);
+  const [importType, setImportType] = useState(null); // 'history' | 'weekly'
+  const [importDropdownOpen, setImportDropdownOpen] = useState(false);
+  const importDropdownRef = useRef(null);
+
+  useEffect(() => {
+    if (!importDropdownOpen) return;
+    const handler = (e) => { if (importDropdownRef.current && !importDropdownRef.current.contains(e.target)) setImportDropdownOpen(false); };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [importDropdownOpen]);
 
   const fetchLeague = () => {
     setLoading(true);
@@ -3824,7 +4224,7 @@ function LeagueProfile({ leagueId, initialTab = 'overview', onBack, onViewCoach 
       <div style={{ display: 'flex', alignItems: 'center', gap: 20, background: 'var(--card-bg)', backdropFilter: 'blur(12px)', borderRadius: 16, padding: 20, marginBottom: 4, border: '1px solid var(--card-border)' }}>
         <div style={{ width: 80, height: 80, flexShrink: 0 }}>
           {league.image_path
-            ? <img src={`${UPLOADS}${league.image_path}`} alt={league.name} style={{ width: 80, height: 80, objectFit: 'cover', borderRadius: 10 }} onError={e => (e.target.style.display = 'none')} />
+            ? <img src={imgSrc(league.image_path)} alt={league.name} style={{ width: 80, height: 80, objectFit: 'cover', borderRadius: 10 }} onError={e => (e.target.style.display = 'none')} />
             : <div style={{ width: 80, height: 80, background: 'var(--bg-surface-2)', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 38 }}>⚽</div>}
         </div>
         <div style={{ flex: 1 }}>
@@ -3839,6 +4239,36 @@ function LeagueProfile({ leagueId, initialTab = 'overview', onBack, onViewCoach 
               </span>
             )}
           </div>
+        </div>
+        {/* Import dropdown */}
+        <div ref={importDropdownRef} style={{ position: 'relative', flexShrink: 0 }}>
+          <button
+            onClick={() => setImportDropdownOpen(o => !o)}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 13px', background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}
+          >
+            <Ic.Upload /> Importar dados <span style={{ fontSize: 10 }}>▾</span>
+          </button>
+          {importDropdownOpen && (
+            <div style={{ position: 'absolute', top: 'calc(100% + 6px)', right: 0, background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 10, boxShadow: '0 6px 24px rgba(0,0,0,0.35)', zIndex: 200, minWidth: 220, overflow: 'hidden' }}>
+              <button
+                onClick={() => { setImportType('history'); setImportDropdownOpen(false); }}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '11px 16px', background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'var(--text)', textAlign: 'left' }}
+                onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-surface)')}
+                onMouseLeave={e => (e.currentTarget.style.background = 'none')}
+              >
+                <span>📊</span> Histórico de jogadores
+              </button>
+              <div style={{ height: 1, background: 'var(--border)', margin: '0 10px' }} />
+              <button
+                onClick={() => { setImportType('weekly'); setImportDropdownOpen(false); }}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '11px 16px', background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'var(--text)', textAlign: 'left' }}
+                onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-surface)')}
+                onMouseLeave={e => (e.currentTarget.style.background = 'none')}
+              >
+                <span>🌟</span> Melhores da semana
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -3866,7 +4296,7 @@ function LeagueProfile({ leagueId, initialTab = 'overview', onBack, onViewCoach 
               {champions.slice(0, 5).map((c, i) => (
                 <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', background: 'var(--card-bg)', borderRadius: 10, marginBottom: 6, border: '1px solid rgba(217,158,22,0.3)' }}>
                   <span style={{ fontSize: 14 }}>🏆</span>
-                  {c.team_image && <img src={`${UPLOADS}${c.team_image}`} alt="" width={20} height={20} style={{ borderRadius: 3, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />}
+                  {c.team_image && <img src={imgSrc(c.team_image)} alt="" width={20} height={20} style={{ borderRadius: 3, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />}
                   <span style={{ fontWeight: 600, fontSize: 13 }}>{c.team_name}</span>
                   {c.season && <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{c.season}</span>}
                 </div>
@@ -3883,13 +4313,13 @@ function LeagueProfile({ leagueId, initialTab = 'overview', onBack, onViewCoach 
                     onMouseEnter={e => (e.currentTarget.style.borderColor = 'rgba(0,200,83,0.4)')}
                     onMouseLeave={e => (e.currentTarget.style.borderColor = 'var(--card-border)')}>
                     {c.image_path
-                      ? <img src={`${UPLOADS}${c.image_path}`} alt="" style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', objectPosition: 'top center', flexShrink: 0 }} onError={e => (e.target.style.display = 'none')} />
+                      ? <img src={imgSrc(c.image_path)} alt="" style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', objectPosition: 'top center', flexShrink: 0 }} onError={e => (e.target.style.display = 'none')} />
                       : <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--bg-surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, flexShrink: 0 }}>📋</div>}
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ fontWeight: 600, fontSize: 14 }}>{c.name}</span>
                       {c.team_name && (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                          {c.team_image && <img src={`${UPLOADS}${c.team_image}`} alt="" width={13} height={13} style={{ borderRadius: 2, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />}
+                          {c.team_image && <img src={imgSrc(c.team_image)} alt="" width={13} height={13} style={{ borderRadius: 2, objectFit: 'contain' }} onError={e => (e.target.style.display = 'none')} />}
                           <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{c.team_name}</span>
                         </div>
                       )}
@@ -3918,7 +4348,7 @@ function LeagueProfile({ leagueId, initialTab = 'overview', onBack, onViewCoach 
             : teams.map((t, i) => (
               <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--card-bg)', border: '1px solid var(--card-border)', borderRadius: 12, padding: '10px 14px', marginBottom: 8 }}>
                 {t.team_image
-                  ? <img src={`${UPLOADS}${t.team_image}`} alt="" style={{ width: 36, height: 36, objectFit: 'contain', borderRadius: 6, flexShrink: 0 }} onError={e => (e.target.style.display = 'none')} />
+                  ? <img src={imgSrc(t.team_image)} alt="" style={{ width: 36, height: 36, objectFit: 'contain', borderRadius: 6, flexShrink: 0 }} onError={e => (e.target.style.display = 'none')} />
                   : <div style={{ width: 36, height: 36, background: 'var(--bg-surface-2)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, flexShrink: 0 }}>🛡️</div>}
                 <span style={{ fontWeight: 600, fontSize: 14, flex: 1 }}>{t.team_name}</span>
                 <div style={{ display: 'flex', gap: 8, fontSize: 12, color: 'var(--text-secondary)', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
@@ -3976,6 +4406,26 @@ function LeagueProfile({ leagueId, initialTab = 'overview', onBack, onViewCoach 
       {activeTab === 'premios' && (
         <LeagueAwardsTab leagueId={leagueId} />
       )}
+
+      {/* Import modals */}
+      {importType === 'history' && (
+        <ImportModal
+          entity="league_history"
+          leagueId={leagueId}
+          existingItems={[]}
+          onClose={() => setImportType(null)}
+          onSuccess={fetchLeague}
+        />
+      )}
+      {importType === 'weekly' && (
+        <ImportModal
+          entity="league_weekly"
+          leagueId={leagueId}
+          existingItems={[]}
+          onClose={() => setImportType(null)}
+          onSuccess={() => { fetchLeague(); refreshHighlightCount(); }}
+        />
+      )}
     </div>
   );
 }
@@ -3983,7 +4433,7 @@ function LeagueProfile({ leagueId, initialTab = 'overview', onBack, onViewCoach 
 // ── Main App ──────────────────────────────────────────────────────────────────
 export default function App() {
   const [theme, setTheme] = useState(getInitialTheme);
-  const [activePage, setActivePage] = useState('leagues');
+  const [activePage, setActivePage] = useState('dashboard');
   const [teamLeagueFilter, setTeamLeagueFilter] = useState(null);
   const [playerTeamFilter, setPlayerTeamFilter] = useState(null);
   const [coachProfileTarget, setCoachProfileTarget] = useState(null);
@@ -4084,6 +4534,13 @@ export default function App() {
 
             <nav className="nav-tabs" role="navigation" aria-label="Seções">
               <button
+                className={`nav-tab${activePage === 'dashboard' ? ' active' : ''}`}
+                onClick={() => setActivePage('dashboard')}
+                aria-current={activePage === 'dashboard' ? 'page' : undefined}
+              >
+                <Ic.Dashboard /> Dashboard
+              </button>
+              <button
                 className={`nav-tab${activePage === 'leagues' ? ' active' : ''}`}
                 onClick={() => setActivePage('leagues')}
                 aria-current={activePage === 'leagues' ? 'page' : undefined}
@@ -4128,6 +4585,18 @@ export default function App() {
 
         {/* ── Main ── */}
         <main className="main">
+          {/* ── Dashboard Page ── */}
+          {activePage === 'dashboard' && (
+            <DashboardPage
+              onNavigate={(page, leagueId) => {
+                setActivePage(page);
+                if (page === 'leagues' && leagueId) openLeagueProfile(leagueId, 'highlights');
+                if (page === 'teams') setTeamLeagueFilter(null);
+                if (page === 'players') setPlayerTeamFilter(null);
+              }}
+            />
+          )}
+
           {/* ── Leagues Page ── */}
           {activePage === 'leagues' && profileLeagueId && (
             <LeagueProfile leagueId={profileLeagueId} initialTab={profileLeagueTab} onBack={() => { setProfileLeagueId(null); setProfileLeagueTab('overview'); }} onViewCoach={viewCoach} />

@@ -12,7 +12,9 @@
       "Bash(rtk npx *)",
       "Bash(rtk npm *)",
       "Bash(cmd /c \"cd c:\\\\Users\\\\2273129\\\\source\\\\repos\\\\FootLog\\\\fc-companion-v3\\\\frontend && npm run build 2>&1\")",
-      "Bash(export PATH=\"/c/Users/2273129/AppData/Roaming/nvm:$PATH\")"
+      "Bash(export PATH=\"/c/Users/2273129/AppData/Roaming/nvm:$PATH\")",
+      "Bash(node.exe -e ' *)",
+      "Bash(export PATH=\"/c/Program Files/nodejs:$PATH\")"
     ],
     "additionalDirectories": [
       "c:\\Users\\2273129\\source\\repos\\FootLog\\fc-companion-v3\\backend"

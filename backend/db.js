@@ -139,6 +139,17 @@ async function initDB() {
       );
     `);
 
+    // New player attribute columns
+    await client.query(`
+      ALTER TABLE players
+        ADD COLUMN IF NOT EXISTS positions TEXT,
+        ADD COLUMN IF NOT EXISTS overall INTEGER CHECK (overall BETWEEN 0 AND 99),
+        ADD COLUMN IF NOT EXISTS potential INTEGER CHECK (potential BETWEEN 0 AND 99),
+        ADD COLUMN IF NOT EXISTS birth_date DATE,
+        ADD COLUMN IF NOT EXISTS nationality VARCHAR(255),
+        ADD COLUMN IF NOT EXISTS skills TEXT;
+    `);
+
     // Idempotent migrations for existing databases
     await client.query(`
       DO $$
@@ -269,6 +280,15 @@ async function initDB() {
         goals   = COALESCE((SELECT SUM(goals)   FROM player_league_history WHERE player_id = p.id), 0),
         assists = COALESCE((SELECT SUM(assists)  FROM player_league_history WHERE player_id = p.id), 0)
     `);
+
+    await client.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_players_name ON players (LOWER(TRIM(name)))
+    `);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_players_team_id    ON players (team_id)`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_players_overall     ON players (overall DESC)`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_players_potential   ON players (potential DESC)`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_players_nationality ON players (LOWER(nationality))`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_players_created_at  ON players (created_at DESC)`);
 
     console.log('✅ Database initialized');
   } catch (err) {

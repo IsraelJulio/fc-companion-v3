@@ -231,13 +231,23 @@ function LeagueSelectDropdown({ leagues, value, onChange, placeholder = 'Nenhuma
 
 function TeamSelectDropdown({ teams, value, onChange, placeholder = 'Sem time' }) {
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
   const ref = useRef(null);
+  const searchRef = useRef(null);
+
   useEffect(() => {
     const handler = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+  useEffect(() => {
+    if (open) { setSearch(''); setTimeout(() => searchRef.current?.focus(), 50); }
+  }, [open]);
+
   const selected = value != null ? teams.find(t => t.id === value) : null;
+  const filtered = search.trim()
+    ? teams.filter(t => t.name.toLowerCase().includes(search.toLowerCase()))
+    : teams;
   return (
     <div className="league-select" ref={ref}>
       <button type="button" className="league-select-trigger" onClick={() => setOpen(o => !o)} aria-haspopup="listbox" aria-expanded={open}>
@@ -255,10 +265,31 @@ function TeamSelectDropdown({ teams, value, onChange, placeholder = 'Sem time' }
       </button>
       {open && (
         <div className="league-select-dropdown" role="listbox">
+          <div style={{ padding: '6px 8px', borderBottom: '1px solid var(--border)' }}>
+            <input
+              ref={searchRef}
+              type="text"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Buscar time…"
+              style={{
+                width: '100%', boxSizing: 'border-box',
+                background: 'var(--bg-surface-3)', border: '1px solid var(--border)',
+                borderRadius: 6, padding: '5px 8px', fontSize: 12,
+                color: 'var(--text-primary)', outline: 'none',
+              }}
+              onClick={e => e.stopPropagation()}
+            />
+          </div>
           <div className={`league-select-option${value == null ? ' selected' : ''}`} role="option" aria-selected={value == null} onClick={() => { onChange(null); setOpen(false); }}>
             <span className="league-no-logo" /><span>{placeholder}</span>
           </div>
-          {teams.map(t => (
+          {filtered.length === 0 && (
+            <div style={{ padding: '8px 12px', fontSize: 12, color: 'var(--text-secondary)' }}>
+              Nenhum time encontrado
+            </div>
+          )}
+          {filtered.map(t => (
             <div key={t.id} className={`league-select-option${value === t.id ? ' selected' : ''}`} role="option" aria-selected={value === t.id} onClick={() => { onChange(t.id); setOpen(false); }}>
               {t.image_path ? <img src={`${UPLOADS}${t.image_path}`} width={16} height={16} className="ls-logo" alt="" onError={e => (e.target.style.display = 'none')} style={{ borderRadius: 3, objectFit: 'contain' }} /> : <span className="league-no-logo" />}
               <span>{t.name}</span>

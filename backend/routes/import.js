@@ -12,7 +12,7 @@ if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 const ALLOWED_FIELDS = {
   leagues: ['name', 'country', 'season', 'image_path'],
   teams:   ['name', 'country', 'founded_year', 'image_path'],
-  players: ['name', 'image_path', 'team_id'],
+  players: ['name', 'image_path', 'team_id', 'positions', 'overall', 'potential', 'birth_date', 'nationality', 'skills'],
 };
 
 function getExtFromContentType(ct) {
@@ -37,10 +37,12 @@ function downloadImageFromUrl(url, entity) {
       if (hops > 5) return reject(new Error('Redirecionamentos demais'));
       const mod = targetUrl.startsWith('https') ? https : http;
 
-      const req = mod.get(targetUrl, {
+      const reqOptions = {
         headers: { 'User-Agent': 'Mozilla/5.0 FC-Companion/1.0' },
         timeout: 15000,
-      }, (res) => {
+        ...(targetUrl.startsWith('https') ? { rejectUnauthorized: false } : {}),
+      };
+      const req = mod.get(targetUrl, reqOptions, (res) => {
         if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
           res.resume();
           const loc = res.headers.location;
@@ -78,6 +80,7 @@ async function resolveImage(item, entity) {
       const filename = await downloadImageFromUrl(item.image_url, entity);
       return { image_path: filename, image_downloaded: true, warning: null };
     } catch (err) {
+      console.warn(`[IMPORT] Falha ao baixar imagem de ${item.image_url}:`, err.message);
       return {
         image_path: item.image_url,
         image_downloaded: false,
@@ -143,6 +146,71 @@ async function upsertRecord(client, { table, entity, item, allowedFields, extraP
   return { action, row, image_downloaded, warning };
 }
 
+async function processTeamLeagues(teamId, leaguesArray, client) {
+  const results = [];
+
+  for (const entry of leaguesArray) {
+    if (!entry.league_name || !entry.season) {
+      results.push({
+        league_name: entry.league_name || null,
+        season: entry.season || null,
+        status: 'error',
+        reason: 'league_name e season são obrigatórios para vincular liga',
+      });
+      continue;
+    }
+
+    const leagueResult = await client.query(
+      `SELECT id, name FROM leagues WHERE LOWER(TRIM(name)) = LOWER(TRIM($1)) LIMIT 1`,
+      [entry.league_name]
+    );
+
+    if (leagueResult.rows.length === 0) {
+      results.push({
+        league_name: entry.league_name,
+        season: entry.season,
+        status: 'warning',
+        reason: `Liga "${entry.league_name}" não encontrada no banco — entrada ignorada`,
+      });
+      continue;
+    }
+
+    const leagueId = leagueResult.rows[0].id;
+    const existing = await client.query(
+      `SELECT id FROM team_league_history WHERE team_id = $1 AND league_id = $2 AND season = $3`,
+      [teamId, leagueId, entry.season]
+    );
+
+    if (existing.rows.length > 0) {
+      const updates = {};
+      if (entry.placement !== undefined) updates.placement = entry.placement;
+      if (entry.champion !== undefined) updates.champion = entry.champion;
+
+      if (Object.keys(updates).length > 0) {
+        const fields = Object.keys(updates);
+        const values = Object.values(updates);
+        const setClauses = fields.map((f, i) => `${f} = $${i + 1}`).join(', ');
+        await client.query(
+          `UPDATE team_league_history SET ${setClauses}
+           WHERE team_id = $${fields.length + 1} AND league_id = $${fields.length + 2} AND season = $${fields.length + 3}`,
+          [...values, teamId, leagueId, entry.season]
+        );
+      }
+
+      results.push({ league_name: leagueResult.rows[0].name, season: entry.season, status: 'updated' });
+    } else {
+      await client.query(
+        `INSERT INTO team_league_history (team_id, league_id, season, placement, champion)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [teamId, leagueId, entry.season, entry.placement ?? null, entry.champion ?? false]
+      );
+      results.push({ league_name: leagueResult.rows[0].name, season: entry.season, status: 'created' });
+    }
+  }
+
+  return results;
+}
+
 async function processImport(req, res, { table, entity, allowedFields, validate, buildExtra }) {
   const { data } = req.body;
   if (!Array.isArray(data)) return res.status(400).json({ error: 'data deve ser um array JSON' });
@@ -204,38 +272,237 @@ router.post('/leagues', (req, res) => processImport(req, res, {
 }));
 
 // POST /api/import/teams
-router.post('/teams', (req, res) => processImport(req, res, {
-  table: 'teams',
-  entity: 'team',
-  allowedFields: ALLOWED_FIELDS.teams,
-  validate: (item) => (!item.name?.trim() ? "Campo 'name' é obrigatório" : null),
-}));
+router.post('/teams', async (req, res) => {
+  const { data } = req.body;
+  if (!Array.isArray(data)) return res.status(400).json({ error: 'data deve ser um array JSON' });
+
+  const results = [];
+  let created = 0, updated = 0, errors = 0, warnings = 0;
+
+  for (let i = 0; i < data.length; i++) {
+    const item = data[i];
+    const client = await pool.connect();
+    try {
+      if (!item.name?.trim()) throw new Error("Campo 'name' é obrigatório");
+
+      await client.query('BEGIN');
+
+      const { action, row, image_downloaded, warning } = await upsertRecord(client, {
+        table: 'teams', entity: 'team', item, allowedFields: ALLOWED_FIELDS.teams,
+      });
+
+      let leagueResults = [];
+      if (Array.isArray(item.leagues) && item.leagues.length > 0) {
+        leagueResults = await processTeamLeagues(row.id, item.leagues, client);
+        warnings += leagueResults.filter(r => r.status === 'warning' || r.status === 'error').length;
+      }
+
+      await client.query('COMMIT');
+
+      if (action === 'created') created++;
+      else updated++;
+      if (warning) warnings++;
+
+      const resultItem = { index: i, action, id: row.id, name: row.name, image_downloaded, leagues_processed: leagueResults };
+      if (warning) resultItem.warning = warning;
+      results.push(resultItem);
+    } catch (err) {
+      await client.query('ROLLBACK');
+      errors++;
+      results.push({ index: i, action: 'error', name: item.name || null, error: err.message, leagues_processed: [] });
+    } finally {
+      client.release();
+    }
+  }
+
+  res.json({ success: true, summary: { total: data.length, created, updated, errors, warnings }, results });
+});
 
 // POST /api/import/players
-router.post('/players', (req, res) => processImport(req, res, {
-  table: 'players',
-  entity: 'player',
-  allowedFields: ALLOWED_FIELDS.players,
-  validate: (item) => (!item.name?.trim() ? "Campo 'name' é obrigatório" : null),
-  buildExtra: async (client, item) => {
-    const extra = {};
-    if (item.team_name && !('team_id' in item)) {
-      const { rows } = await client.query(
-        'SELECT id FROM teams WHERE LOWER(name) = LOWER($1)',
-        [item.team_name.trim()]
-      );
-      if (rows.length) {
-        extra.team_id = rows[0].id;
-      } else {
-        extra.team_id = null;
-        extra._warning = `Time '${item.team_name}' não encontrado, team_id definido como NULL`;
+router.post('/players', async (req, res) => {
+  let responseSent = false;
+  const safeSend = (payload) => {
+    if (responseSent) return;
+    responseSent = true;
+    res.json(payload);
+  };
+
+  const data = req.body?.data;
+  const { total_count } = req.body || {};
+
+  if (!data || !Array.isArray(data)) {
+    return safeSend({
+      success: false,
+      summary: { total: 0, created: 0, updated: 0, errors: 1, warnings: 0 },
+      results: [{ index: 0, action: 'error', name: null, error: 'Body inválido: esperado { data: [...] }' }],
+    });
+  }
+
+  if (data.length === 0) {
+    return safeSend({
+      success: true,
+      summary: { total: 0, created: 0, updated: 0, errors: 0, warnings: 0 },
+      results: [],
+    });
+  }
+
+  const isLarge = (total_count || data.length) > 500;
+  const BATCH_SIZE = 30;
+  const PLAYER_COLS = ['name', 'positions', 'overall', 'potential', 'birth_date', 'nationality', 'skills', 'team_id', 'image_path'];
+
+  const results = [];
+  let created = 0, updated = 0, errors = 0, warnings = 0;
+  const client = await pool.connect();
+  const teamCache = new Map();
+
+  async function resolveTeamId(teamName) {
+    const key = teamName.trim().toLowerCase();
+    if (teamCache.has(key)) return teamCache.get(key);
+    const { rows } = await client.query('SELECT id FROM teams WHERE LOWER(name) = LOWER($1)', [teamName.trim()]);
+    const id = rows[0]?.id ?? null;
+    teamCache.set(key, id);
+    return id;
+  }
+
+  console.log(`[IMPORT] Iniciando importação de ${data.length} jogadores`);
+
+  try {
+    for (let batchStart = 0; batchStart < data.length; batchStart += BATCH_SIZE) {
+      if (batchStart % 100 === 0 && batchStart > 0) {
+        console.log(`[IMPORT] Progresso: ${batchStart}/${data.length}`);
       }
-    } else if ('team_id' in item) {
-      extra.team_id = item.team_id;
+
+      const batch = data.slice(batchStart, batchStart + BATCH_SIZE);
+      const prepared = [];
+
+      for (let i = 0; i < batch.length; i++) {
+        const item = batch[i];
+        const idx = batchStart + i;
+
+        try {
+          if (!item.name?.trim()) {
+            errors++;
+            results.push({ index: idx, action: 'error', name: item.name || null, error: "Campo 'name' é obrigatório" });
+            continue;
+          }
+
+          let team_id = null;
+          let teamWarning = null;
+          if ('team_id' in item) {
+            team_id = item.team_id;
+          } else if (item.team_name) {
+            team_id = await resolveTeamId(item.team_name);
+            if (team_id === null) {
+              teamWarning = `Time '${item.team_name}' não encontrado, team_id definido como NULL`;
+              warnings++;
+            }
+          }
+
+          let image_path = null;
+          let image_downloaded = false;
+          let imageWarning = null;
+          if (isLarge) {
+            image_path = item.image_url || item.image_path || null;
+          } else {
+            const resolved = await resolveImage(item, 'player');
+            image_path = resolved.image_path;
+            image_downloaded = resolved.image_downloaded;
+            imageWarning = resolved.warning;
+            if (imageWarning) warnings++;
+          }
+
+          prepared.push({
+            idx,
+            name: item.name.trim(),
+            positions: item.positions ?? null,
+            overall: item.overall ?? null,
+            potential: item.potential ?? null,
+            birth_date: item.birth_date ?? null,
+            nationality: item.nationality ?? null,
+            skills: item.skills ?? null,
+            team_id,
+            image_path,
+            image_downloaded,
+            teamWarning,
+            imageWarning,
+          });
+        } catch (itemErr) {
+          console.error(`[IMPORT] Erro no item ${idx}:`, itemErr.message);
+          errors++;
+          results.push({ index: idx, action: 'error', name: item?.name || null, error: itemErr.message });
+        }
+      }
+
+      if (prepared.length === 0) continue;
+
+      try {
+        const batchNames = prepared.map(p => p.name.toLowerCase());
+        const { rows: existingRows } = await client.query(
+          'SELECT LOWER(TRIM(name)) AS norm_name FROM players WHERE LOWER(TRIM(name)) = ANY($1)',
+          [batchNames]
+        );
+        const existingSet = new Set(existingRows.map(r => r.norm_name));
+
+        const values = [];
+        const placeholders = prepared.map((p, i) => {
+          const base = i * PLAYER_COLS.length;
+          values.push(p.name, p.positions, p.overall, p.potential, p.birth_date, p.nationality, p.skills, p.team_id, p.image_path);
+          return `(${PLAYER_COLS.map((_, j) => `$${base + j + 1}`).join(', ')})`;
+        });
+
+        const setClauses = PLAYER_COLS
+          .filter(c => c !== 'name')
+          .map(c => c === 'image_path'
+            ? `${c} = COALESCE(EXCLUDED.${c}, players.${c})`
+            : `${c} = EXCLUDED.${c}`)
+          .join(', ');
+
+        const { rows } = await client.query(
+          `INSERT INTO players (${PLAYER_COLS.join(', ')})
+           VALUES ${placeholders.join(', ')}
+           ON CONFLICT (LOWER(TRIM(name))) DO UPDATE SET ${setClauses}
+           RETURNING id, name`,
+          values
+        );
+
+        const rowMap = new Map(rows.map(r => [r.name.toLowerCase(), r]));
+
+        for (const p of prepared) {
+          const row = rowMap.get(p.name.toLowerCase());
+          if (!row) {
+            errors++;
+            results.push({ index: p.idx, action: 'error', name: p.name, error: 'Falha inesperada no upsert' });
+            continue;
+          }
+          const action = existingSet.has(p.name.toLowerCase()) ? 'updated' : 'created';
+          if (action === 'created') created++; else updated++;
+          const w = [p.teamWarning, p.imageWarning].filter(Boolean).join('; ');
+          const resultItem = { index: p.idx, action, id: row.id, name: row.name, image_downloaded: p.image_downloaded };
+          if (w) resultItem.warning = w;
+          results.push(resultItem);
+        }
+      } catch (batchErr) {
+        console.error(`[IMPORT] Erro no batch ${batchStart}-${batchStart + BATCH_SIZE}:`, batchErr.message);
+        for (const p of prepared) {
+          errors++;
+          results.push({ index: p.idx, action: 'error', name: p.name, error: batchErr.message });
+        }
+      }
     }
-    return extra;
-  },
-}));
+  } catch (fatalErr) {
+    console.error('[IMPORT PLAYERS] Erro fatal:', fatalErr);
+    return safeSend({
+      success: false,
+      summary: { total: data.length, created, updated, errors: errors + 1, warnings },
+      results: [...results, { index: -1, action: 'error', name: null, error: fatalErr.message }],
+    });
+  } finally {
+    client.release();
+  }
+
+  console.log(`[IMPORT] Concluído: ${results.length} resultados`);
+  safeSend({ success: true, summary: { total: data.length, created, updated, errors, warnings }, results });
+});
 
 // POST /api/import/awards
 router.post('/awards', async (req, res) => {
