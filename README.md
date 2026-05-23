@@ -22,7 +22,7 @@ Aplicação web completa para cadastro e gerenciamento de ligas de futebol, com 
 - Glassmorphism nos cards com backdrop blur
 - Fundo com mesh gradient animado e grain overlay
 - Design responsivo (desktop, tablet, mobile)
-
+(TODO: adicionar requisito de chave de API para get inicial)
 ---
 
 ## Pré-requisitos
