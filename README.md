@@ -118,7 +118,7 @@ Todas as rotas de criação/edição aceitam `multipart/form-data` com os campos
 
 ```
 fc-companion-v3/
-├── .env                        # Credenciais do banco
+├── .env                        # Credenciais
 ├── package.json                # Scripts raiz + concurrently
 ├── backend/
 │   ├── server.js               # Express + inicialização do DB
