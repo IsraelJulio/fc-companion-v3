@@ -1,6 +1,6 @@
 # FC Companion — Cadastro de Ligas de Futebol
 
-Aplicação web completa para cadastro e gerenciamento de ligas de futebol, com design moderno inspirado na UEFA Champions League e Sofascore.
+Aplicação web completa para cadastro e gerenciamento de ligas de futebol
 
 ## Stack
 
