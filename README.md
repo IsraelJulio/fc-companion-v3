@@ -1,6 +1,6 @@
 # FC Companion — Cadastro de Ligas de Futebol
 
-Aplicação web completa para cadastro e gerenciamento de ligas de futebol
+Aplicação web completa para cadastro e gerenciamento de ligas de futebol (EA - FC)
 
 ## Stack
 
